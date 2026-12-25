@@ -1,0 +1,27 @@
+name: pengpai-backup
+
+services:
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: pengpai-backup:linux
+    container_name: pengpai-backup-web
+    ports:
+      # Bind only on the host loopback. The page is reachable locally at:
+      # http://127.0.0.1:8080/app/pengpai-yueqihe/
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - pengpai-data:/data
+    environment:
+      PENGPAI_SMB: "off"
+      PENGPAI_NO_BROWSER: "1"
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  pengpai-data:

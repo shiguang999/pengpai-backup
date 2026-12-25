@@ -1,0 +1,795 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="theme-color" content="#0B1F1C">
+  <meta name="description" content="澎湃备份 · Pengpai Backup — Windows 桌面版本机备份管理">
+  <meta name="guicang-csrf" content="__CSRF_TOKEN__">
+  <meta name="guicang-csrf-token" content="__CSRF_TOKEN__">
+  <meta name="guicang-version" content="__VERSION__">
+  <title>概览 · 澎湃备份</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+<!-- Local icon sprite: every icon in the interface comes from these symbols. No external assets. -->
+<svg class="svg-sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+  <defs>
+    <linearGradient id="ppBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0F766E"/>
+      <stop offset="0.55" stop-color="#0B4A43"/>
+      <stop offset="1" stop-color="#0B1F1C"/>
+    </linearGradient>
+    <linearGradient id="ppAccent" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FB8A70"/>
+      <stop offset="1" stop-color="#F9735B"/>
+    </linearGradient>
+  </defs>
+  <symbol id="brand-glyph" viewBox="0 0 48 48">
+    <rect x="1" y="1" width="46" height="46" rx="13" fill="#0B1F1C"/>
+    <rect x="1" y="1" width="46" height="46" rx="13" fill="url(#ppBg)"/>
+    <circle cx="38.6" cy="11" r="4.6" fill="url(#ppAccent)"/>
+    <path d="M15.8 35.6c-3.7 0-6.7-2.8-6.7-6.3 0-3.3 2.5-6 5.8-6.3.9-4.7 5-8.1 10-8.1 4.8 0 8.9 3.1 10.4 7.4 3.9.2 7.1 3.3 7.1 7.1 0 3.9-3.4 6.2-7.5 6.2H15.8Z" fill="#F6F3EA"/>
+    <path d="M23.9 34V21.6m0 0-4.6 4.6m4.6-4.6 4.6 4.6" fill="none" stroke="#0F766E" stroke-width="3.3" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M33 35.6c2.6 0 4.4-1.5 4.4-3.6" fill="none" stroke="#10B981" stroke-width="2.2" stroke-linecap="round" opacity="0.7"/>
+  </symbol>
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M3.5 10.5 12 3.5l8.5 7"/><path d="M5.5 9.5V20h13V9.5"/><path d="M9.5 20v-5.5h5V20"/></symbol>
+  <symbol id="i-archive" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="4.5" rx="1.5"/><path d="M5 8.5V19a1.5 1.5 0 0 0 1.5 1.5h11A1.5 1.5 0 0 0 19 19V8.5"/><path d="M9.5 12.5h5"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3.5 7.5A1.5 1.5 0 0 1 5 6h4l2 2.5h7.5A1.5 1.5 0 0 1 20 10v8a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 18V7.5Z"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16"/><path d="M9.5 7V4.8a.8.8 0 0 1 .8-.8h3.4a.8.8 0 0 1 .8.8V7"/><path d="M6.5 7l.8 11.7a1.4 1.4 0 0 0 1.4 1.3h6.6a1.4 1.4 0 0 0 1.4-1.3L17.5 7"/><path d="M10 11v5.5M14 11v5.5"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+  <symbol id="i-tasks" viewBox="0 0 24 24"><path d="M8.5 6.5h12M8.5 12h12M8.5 17.5h12"/><circle cx="4.2" cy="6.5" r="1.2" fill="currentColor" stroke="none"/><circle cx="4.2" cy="12" r="1.2" fill="currentColor" stroke="none"/><circle cx="4.2" cy="17.5" r="1.2" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-restore" viewBox="0 0 24 24"><path d="M4.5 9.5A7.5 7.5 0 0 1 19 8l1.2 2.2"/><path d="M20.5 4.5v5.8h-5.8"/><path d="M19.5 14.5A7.5 7.5 0 0 1 5 16l-1.2-2.2"/><path d="M3.5 19.5v-5.8h5.8"/></symbol>
+  <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7 18.5h10a4 4 0 0 0 .9-7.9A6.2 6.2 0 0 0 6 9.2 4.7 4.7 0 0 0 7 18.5Z"/></symbol>
+  <symbol id="i-drive" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.2"/><path d="M3 14h18"/><circle cx="7" cy="16.5" r=".9" fill="currentColor" stroke="none"/><path d="M15 16.5h3"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></symbol>
+  <symbol id="i-server" viewBox="0 0 24 24"><rect x="3.5" y="4" width="17" height="6.5" rx="1.8"/><rect x="3.5" y="13.5" width="17" height="6.5" rx="1.8"/><path d="M7 7.2h.01M7 16.8h.01" stroke-width="2.4"/></symbol>
+  <symbol id="i-phone" viewBox="0 0 24 24"><rect x="6.5" y="2.8" width="11" height="18.4" rx="2.6"/><path d="M10.5 18.2h3"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 3.5h7l5 5V20a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1Z"/><path d="M13 3.5V9h5"/><path d="M8.5 13h7M8.5 16.5h5"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.3-4.3L4 8.5"/><path d="M4 4v4.8h4.8"/><path d="M4 13a8 8 0 0 0 14.3 4.3L20 15.5"/><path d="M20 20v-4.8h-4.8"/></symbol>
+  <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9 5.5 6.5 6.5L9 18.5"/></symbol>
+  <symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="m5.5 9 6.5 6.5L18.5 9"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11" height="11" rx="2"/><path d="M15.5 8.5v-2a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2"/></symbol>
+  <symbol id="i-external" viewBox="0 0 24 24"><path d="M13.5 4.5h6v6"/><path d="M19.5 4.5 11 13"/><path d="M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m4.5 12.5 5 5L19.5 6.5"/></symbol>
+  <symbol id="i-check-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.8"/><path d="m8 12.2 2.8 2.8L16.2 9.5"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4 2.8 19.5h18.4L12 4Z"/><path d="M12 10v4.2M12 16.9h.01"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.8"/><path d="M12 10.8v5.2M12 7.7h.01"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3.2 19 6v5.3c0 4.3-2.8 7.5-7 9.3-4.2-1.8-7-5-7-9.3V6l7-2.8Z"/><path d="m8.8 11.8 2.3 2.3 4.2-4.2"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11"/><path d="m7.5 10.5 4.5 4.5 4.5-4.5"/><path d="M4.5 19.5h15"/></symbol>
+  <symbol id="i-arrow-left" viewBox="0 0 24 24"><path d="M19 12H5"/><path d="m11 6-6 6 6 6"/></symbol>
+  <symbol id="i-arrow-up" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+  <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M4 20l1-4.2L16.2 4.6a1.8 1.8 0 0 1 2.6 0l.6.6a1.8 1.8 0 0 1 0 2.6L8.2 19 4 20Z"/><path d="m14.5 6.3 3.2 3.2"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.8"/><path d="M3.2 12h17.6M12 3.2c2.6 2.5 3.8 5.5 3.8 8.8s-1.2 6.3-3.8 8.8c-2.6-2.5-3.8-5.5-3.8-8.8S9.4 5.7 12 3.2Z"/></symbol>
+  <symbol id="i-monitor" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="12" rx="2"/><path d="M8 20h8M12 16.5V20"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l10-6.5-10-6.5Z"/></symbol>
+  <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M4 9.5a12 12 0 0 1 16 0"/><path d="M7 13a7.5 7.5 0 0 1 10 0"/><path d="M10 16.3a3 3 0 0 1 4 0"/><circle cx="12" cy="19.3" r=".8" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4.5" y="10.5" width="15" height="10" rx="2"/><path d="M8 10.5V7.8a4 4 0 0 1 8 0v2.7"/></symbol>
+  <symbol id="i-sparkle" viewBox="0 0 24 24"><path d="M12 3.5c.7 4.6 3.4 7.3 8 8-4.6.7-7.3 3.4-8 8-.7-4.6-3.4-7.3-8-8 4.6-.7 7.3-3.4 8-8Z"/></symbol>
+</svg>
+
+<div id="app" class="app">
+  <!-- ============================== Sidebar ============================== -->
+  <aside class="sidebar" aria-label="主导航">
+    <div class="sidebar-brand">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 48 48" role="img" aria-hidden="true"><use href="#brand-glyph"></use></svg>
+      </span>
+      <div class="brand-text">
+        <div class="brand-name">澎湃备份</div>
+        <div class="brand-sub">PENGPAI BACKUP</div>
+      </div>
+    </div>
+
+    <nav class="sidebar-nav" aria-label="功能导航">
+      <div class="nav-group">
+        <div class="nav-group-title">工作台</div>
+        <button class="nav-item is-active" type="button" data-tab="overview" aria-current="page">
+          <svg class="icon" aria-hidden="true"><use href="#i-home"></use></svg><span>概览</span>
+        </button>
+      </div>
+      <div class="nav-group">
+        <div class="nav-group-title">备份与数据</div>
+        <button class="nav-item" type="button" data-tab="records">
+          <svg class="icon" aria-hidden="true"><use href="#i-archive"></use></svg><span>备份记录</span>
+        </button>
+        <button class="nav-item" type="button" data-tab="files">
+          <svg class="icon" aria-hidden="true"><use href="#i-folder"></use></svg><span>文件浏览</span>
+        </button>
+        <button class="nav-item" type="button" data-tab="trash">
+          <svg class="icon" aria-hidden="true"><use href="#i-trash"></use></svg><span>回收站</span><em class="nav-badge" id="nav-trash-badge" hidden>0</em>
+        </button>
+        <button class="nav-item" type="button" data-tab="retention">
+          <svg class="icon" aria-hidden="true"><use href="#i-clock"></use></svg><span>自动保留</span>
+        </button>
+      </div>
+      <div class="nav-group">
+        <div class="nav-group-title">智能备份</div>
+        <button class="nav-item" type="button" data-tab="tasks">
+          <svg class="icon" aria-hidden="true"><use href="#i-tasks"></use></svg><span>任务</span><em class="nav-badge accent" id="nav-task-badge" hidden>0</em>
+        </button>
+        <button class="nav-item" type="button" data-tab="restore">
+          <svg class="icon" aria-hidden="true"><use href="#i-restore"></use></svg><span>跨设备还原</span>
+        </button>
+        <button class="nav-item" type="button" data-tab="cloud">
+          <svg class="icon" aria-hidden="true"><use href="#i-cloud"></use></svg><span>云设备</span>
+        </button>
+      </div>
+      <div class="nav-group">
+        <div class="nav-group-title">设备与设置</div>
+        <button class="nav-item" type="button" data-tab="locations">
+          <svg class="icon" aria-hidden="true"><use href="#i-drive"></use></svg><span>备份位置</span>
+        </button>
+        <button class="nav-item" type="button" data-tab="settings">
+          <svg class="icon" aria-hidden="true"><use href="#i-sliders"></use></svg><span>设备与 Web 服务</span>
+        </button>
+        <button class="nav-item" type="button" data-tab="storage">
+          <svg class="icon" aria-hidden="true"><use href="#i-server"></use></svg><span>目录与设备</span>
+        </button>
+        <button class="nav-item" type="button" data-tab="session">
+          <svg class="icon" aria-hidden="true"><use href="#i-phone"></use></svg><span>小米登录</span>
+        </button>
+        <button class="nav-item" type="button" data-tab="logs">
+          <svg class="icon" aria-hidden="true"><use href="#i-file"></use></svg><span>运行日志</span>
+        </button>
+      </div>
+    </nav>
+
+    <div class="sidebar-foot">
+      <span class="pill pill-side" id="pill-service" data-state="idle" title="后端服务状态"><i class="dot"></i><span>服务检测中…</span></span>
+      <div class="sidebar-version">
+        <span>Windows 桌面版</span>
+        <span class="mono" id="footer-version">__VERSION__</span>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ============================== Main ============================== -->
+  <div class="main">
+    <header class="topbar">
+      <div class="topbar-titles">
+        <h1 id="page-title">概览</h1>
+        <p id="page-subtitle">本机备份与设备状态一览</p>
+      </div>
+      <div class="topbar-actions">
+        <div class="pills" aria-label="服务状态">
+          <button class="pill pill-btn" id="pill-storage" type="button" data-tab-link="locations" title="前往备份位置"><i class="dot"></i><span>备份目录：—</span></button>
+          <button class="pill pill-btn" id="pill-session" type="button" data-tab-link="session" title="前往小米登录与会话"><i class="dot"></i><span>手机连接：—</span></button>
+          <button class="pill pill-btn" id="pill-webservice" type="button" data-tab-link="settings" title="前往设备与 Web 服务"><i class="dot"></i><span>Web 服务：—</span></button>
+        </div>
+        <button class="btn icon-btn" type="button" data-action="refresh-current" id="btn-refresh-current" title="刷新当前页面" aria-label="刷新当前页面">
+          <svg class="icon" aria-hidden="true"><use href="#i-refresh"></use></svg>
+        </button>
+      </div>
+    </header>
+
+    <main class="content" id="content">
+      <!-- ====================== 概览 ====================== -->
+      <section class="panel is-active" id="panel-overview" data-panel="overview" role="tabpanel" aria-label="概览">
+        <div class="ov-stack">
+          <section class="ov-hero" aria-label="备份工作台">
+            <div class="ov-hero-copy">
+              <span class="eyebrow">本机备份工作台</span>
+              <h2>让备份，稳稳落在本机。</h2>
+              <p id="ov-summary-line">正在读取本机备份状态…</p>
+              <div class="ov-hero-actions">
+                <button class="btn hero-primary" type="button" data-action="refresh-overview">
+                  <svg class="icon" aria-hidden="true"><use href="#i-refresh"></use></svg><span>立即刷新状态</span>
+                </button>
+                <button class="btn hero-ghost" type="button" data-tab-link="locations">
+                  <svg class="icon" aria-hidden="true"><use href="#i-drive"></use></svg><span>管理备份位置</span>
+                </button>
+              </div>
+            </div>
+            <div class="ov-hero-art" aria-hidden="true">
+              <span class="ov-ring ov-ring-a"></span>
+              <span class="ov-ring ov-ring-b"></span>
+              <span class="ov-orb ov-orb-a"></span>
+              <span class="ov-orb ov-orb-b"></span>
+              <span class="ov-hero-glyph"><svg viewBox="0 0 48 48"><use href="#brand-glyph"></use></svg></span>
+            </div>
+          </section>
+
+          <div class="ov-stats" aria-label="关键状态">
+            <article class="stat-card">
+              <span class="stat-icon tint-teal" aria-hidden="true"><svg class="icon"><use href="#i-archive"></use></svg></span>
+              <div class="stat-body">
+                <span class="stat-label">备份记录</span>
+                <span class="stat-value"><span id="ov-records">—</span><small>条</small></span>
+                <span class="stat-sub" id="ov-records-sub">读取中…</span>
+              </div>
+            </article>
+            <article class="stat-card">
+              <span class="stat-icon tint-emerald" aria-hidden="true"><svg class="icon"><use href="#i-phone"></use></svg></span>
+              <div class="stat-body">
+                <span class="stat-label">已发现设备</span>
+                <span class="stat-value"><span id="ov-devices">—</span><small>台</small></span>
+                <span class="stat-sub" id="ov-devices-sub">读取中…</span>
+              </div>
+            </article>
+            <article class="stat-card">
+              <span class="stat-icon tint-coral" aria-hidden="true"><svg class="icon"><use href="#i-tasks"></use></svg></span>
+              <div class="stat-body">
+                <span class="stat-label">进行中任务</span>
+                <span class="stat-value"><span id="ov-active-tasks">—</span><small>项</small></span>
+                <span class="stat-sub" id="ov-active-sub">读取中…</span>
+              </div>
+            </article>
+            <article class="stat-card">
+              <span class="stat-icon tint-amber" aria-hidden="true"><svg class="icon"><use href="#i-wifi"></use></svg></span>
+              <div class="stat-body">
+                <span class="stat-label">手机连接</span>
+                <span class="stat-value stat-value-text" id="ov-session-state">—</span>
+                <span class="stat-sub" id="ov-session-sub">读取中…</span>
+              </div>
+            </article>
+          </div>
+
+          <div class="ov-grid-main">
+            <article class="card ov-recent-records-card">
+              <div class="card-head">
+                <div><h3>最近备份</h3><p class="card-sub">最近落盘的备份记录，点击可直接浏览文件</p></div>
+                <button class="btn ghost small" type="button" data-tab-link="records">全部记录<svg class="icon icon-sm" aria-hidden="true"><use href="#i-chevron"></use></svg></button>
+              </div>
+              <div id="ov-recent-records" class="ov-list"><p class="muted small">正在读取备份记录…</p></div>
+            </article>
+            <article class="card ov-recent-tasks-card">
+              <div class="card-head">
+                <div><h3>任务动态</h3><p class="card-sub">进行中与最近结束的任务</p></div>
+                <button class="btn ghost small" type="button" data-tab-link="tasks">查看任务<svg class="icon icon-sm" aria-hidden="true"><use href="#i-chevron"></use></svg></button>
+              </div>
+              <div id="ov-recent-tasks" class="ov-list"><p class="muted small">正在读取任务列表…</p></div>
+            </article>
+          </div>
+
+          <div class="ov-grid-main">
+            <article class="card ov-storage-card">
+              <div class="card-head">
+                <div><h3>存储空间</h3><p class="card-sub">当前备份目录与所在磁盘容量</p></div>
+                <span class="badge" id="ov-root-badge">—</span>
+              </div>
+              <div class="ov-root-path mono" id="ov-root-path" title="当前备份目录">—</div>
+              <div class="ov-cap">
+                <div class="ov-cap-head"><span>磁盘使用情况</span><strong id="ov-cap-percent">—</strong></div>
+                <div class="cap-bar ov-cap-bar" role="img" aria-label="磁盘使用率"><div class="cap-fill" id="ov-cap-fill"></div></div>
+                <div class="ov-cap-legend">
+                  <span>已用 <strong id="ov-cap-used">—</strong></span>
+                  <span>可用 <strong id="ov-cap-free">—</strong></span>
+                  <span>总计 <strong id="ov-cap-total">—</strong></span>
+                </div>
+              </div>
+              <div class="ov-card-foot">
+                <button class="btn ghost small" type="button" data-tab-link="locations"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-drive"></use></svg>备份位置设置</button>
+                <button class="btn ghost small" type="button" data-tab-link="storage"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-server"></use></svg>目录与设备</button>
+              </div>
+            </article>
+            <article class="card ov-access-card">
+              <div class="card-head">
+                <div><h3>设备与访问</h3><p class="card-sub">名称、手机连接与浏览器访问方式</p></div>
+              </div>
+              <div class="ov-access-list">
+                <button class="ov-access-row" type="button" data-tab-link="settings">
+                  <span class="ov-access-icon" aria-hidden="true"><svg class="icon"><use href="#i-pencil"></use></svg></span>
+                  <span class="ov-access-copy"><span class="ov-access-label">设备名称</span><span class="ov-access-value" id="ov-device-name">—</span></span>
+                  <span class="ov-access-meta" id="ov-device-meta">修改</span>
+                  <svg class="icon icon-sm ov-access-chevron" aria-hidden="true"><use href="#i-chevron"></use></svg>
+                </button>
+                <button class="ov-access-row" type="button" data-tab-link="locations">
+                  <span class="ov-access-icon" aria-hidden="true"><svg class="icon"><use href="#i-drive"></use></svg></span>
+                  <span class="ov-access-copy"><span class="ov-access-label">备份位置</span><span class="ov-access-value mono" id="ov-location-path">—</span></span>
+                  <svg class="icon icon-sm ov-access-chevron" aria-hidden="true"><use href="#i-chevron"></use></svg>
+                </button>
+                <button class="ov-access-row" type="button" data-tab-link="settings">
+                  <span class="ov-access-icon" aria-hidden="true"><svg class="icon"><use href="#i-globe"></use></svg></span>
+                  <span class="ov-access-copy"><span class="ov-access-label">Web 服务 <span class="access-state" id="ov-web-state">—</span></span><span class="ov-access-value mono" id="ov-web-url">—</span></span>
+                  <svg class="icon icon-sm ov-access-chevron" aria-hidden="true"><use href="#i-chevron"></use></svg>
+                </button>
+                <button class="ov-access-row" type="button" data-tab-link="session">
+                  <span class="ov-access-icon" aria-hidden="true"><svg class="icon"><use href="#i-phone"></use></svg></span>
+                  <span class="ov-access-copy"><span class="ov-access-label">小米账号会话 <span class="access-state" id="ov-phone-state">—</span></span><span class="ov-access-value" id="ov-phone-detail">—</span></span>
+                  <svg class="icon icon-sm ov-access-chevron" aria-hidden="true"><use href="#i-chevron"></use></svg>
+                </button>
+              </div>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- ====================== 备份记录 ====================== -->
+      <section class="panel" id="panel-records" data-panel="records" role="tabpanel" aria-label="备份记录">
+        <p class="lead">按设备与时间戳目录展示 <code>.AllBackup</code> / <code>.AppBackup</code> 记录。记录目录内存在 <code>end</code> 标记视为完整备份，缺失则标记为未完成。</p>
+        <div id="records-warnings" class="notice notice-warn" hidden></div>
+
+        <div class="toolbar card filter-bar" role="search" aria-label="筛选备份记录">
+          <label class="field">设备
+            <select id="filter-device" class="select"><option value="">全部设备</option></select>
+          </label>
+          <label class="field">类型
+            <select id="filter-kind" class="select">
+              <option value="">全部类型</option>
+              <option value="all">全部备份（.AllBackup）</option>
+              <option value="app">应用备份（.AppBackup）</option>
+            </select>
+          </label>
+          <label class="field">状态
+            <select id="filter-status" class="select">
+              <option value="">全部状态</option>
+              <option value="complete">完整</option>
+              <option value="incomplete">未完成</option>
+            </select>
+          </label>
+          <button class="btn ghost small" type="button" data-action="clear-filters">清除筛选</button>
+          <span class="toolbar-summary" id="records-summary">—</span>
+        </div>
+
+        <div class="card table-card">
+          <div class="card-head">
+            <div><h3>记录列表</h3><p class="card-sub">按备份时间倒序排列 · 删除的记录先进入回收站</p></div>
+            <button class="btn ghost small" type="button" data-action="refresh-records"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-refresh"></use></svg>刷新</button>
+          </div>
+          <div class="table-wrap">
+            <table class="table table-stack" id="records-table">
+              <thead>
+                <tr><th>设备</th><th>类型</th><th>备份时间</th><th>状态</th><th class="num">大小</th><th class="num">文件数</th><th class="actions-col">操作</th></tr>
+              </thead>
+              <tbody id="records-body"></tbody>
+            </table>
+            <div id="records-empty" class="empty" hidden></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ====================== 回收站 ====================== -->
+      <section class="panel" id="panel-trash" data-panel="trash" role="tabpanel" aria-label="回收站">
+        <p class="lead">移入回收站的备份记录暂存在 <code>.guicang-trash</code> 中，可在彻底清除前还原。彻底清除会永久删除记录与文件，并释放磁盘空间。</p>
+        <article class="card trash-card">
+          <div class="card-head">
+            <div><h3>回收站条目</h3><p class="card-sub" id="trash-summary">读取回收站后将在此显示条目数量与大小</p></div>
+            <button class="btn ghost small" type="button" data-action="refresh-trash"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-refresh"></use></svg>刷新</button>
+          </div>
+          <div id="trash-list" class="trash-list"><p class="muted small">正在读取回收站…</p></div>
+        </article>
+      </section>
+
+      <!-- ====================== 文件浏览 ====================== -->
+      <section class="panel" id="panel-files" data-panel="files" role="tabpanel" aria-label="文件浏览">
+        <p class="lead">只读浏览已选备份目录内的文件。路径穿越、绝对路径、符号链接与 Windows 重解析点（junction / mount point）都会被拒绝或忽略。</p>
+        <div id="files-warnings" class="notice notice-warn" hidden></div>
+        <div class="card files-card">
+          <div class="filebar">
+            <button class="btn ghost small" type="button" data-action="files-up" id="files-up" disabled><svg class="icon icon-sm" aria-hidden="true"><use href="#i-arrow-left"></use></svg>上级</button>
+            <nav class="breadcrumb" id="file-breadcrumb" aria-label="当前路径"></nav>
+            <button class="btn ghost small filebar-refresh" type="button" data-action="refresh-files"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-refresh"></use></svg>刷新</button>
+          </div>
+          <div class="table-wrap">
+            <table class="table table-stack">
+              <thead><tr><th>名称</th><th>类型</th><th class="num">大小</th><th>修改时间</th><th class="actions-col">操作</th></tr></thead>
+              <tbody id="files-body"></tbody>
+            </table>
+            <div id="files-empty" class="empty" hidden></div>
+          </div>
+        </div>
+        <p class="hint">提示：在「备份记录」里点击「浏览」可直接进入该记录目录；文件下载使用 <code>api/v1/files/download?path=…</code>，支持 Range 请求与中文文件名。</p>
+      </section>
+
+      <!-- ====================== 自动保留 ====================== -->
+      <section class="panel" id="panel-retention" data-panel="retention" role="tabpanel" aria-label="自动保留">
+        <p class="lead">按设备与备份类型分别保留最近的若干份完整备份；超出份数的旧备份会被移入回收站，可在「回收站」中还原或彻底清除。清理只挑选已完成的备份（含 <code>end</code> 标记），未完成或正在接收的备份不会被自动清理。</p>
+        <div id="retention-notice" class="notice notice-warn" hidden></div>
+        <div class="grid-2 retention-grid">
+          <article class="card">
+            <div class="card-head"><h3>保留策略</h3><div class="card-head-actions"><span class="badge" id="retention-mode-badge">—</span><button class="btn ghost small" type="button" data-action="refresh-retention"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-refresh"></use></svg>刷新</button></div></div>
+            <div class="form-grid">
+              <div class="form-row">
+                <label class="form-label" for="retention-input">保留份数</label>
+                <div class="form-control">
+                  <input id="retention-input" class="input input-narrow" type="number" min="0" max="100" step="1" inputmode="numeric" autocomplete="off" aria-describedby="retention-help">
+                  <span class="unit">份 / 每台设备每种类型</span>
+                </div>
+              </div>
+              <p class="hint form-help" id="retention-help">保留最近 <strong>N</strong> 份已完成的备份。填写 <strong>0</strong> 表示不自动删除、永久保留（自动清理不会移除任何备份）；可填写 1–100 的整数。</p>
+              <div class="form-row">
+                <label class="form-label" for="auto-cleanup-check">自动清理</label>
+                <div class="form-control">
+                  <label class="check-inline"><input id="auto-cleanup-check" type="checkbox"><span>按计划自动清理超出的旧备份</span></label>
+                </div>
+              </div>
+              <div class="form-row">
+                <label class="form-label" for="cleanup-time-input">每日清理时间</label>
+                <div class="form-control">
+                  <input id="cleanup-time-input" class="input input-time" type="time" step="60" autocomplete="off">
+                  <span class="unit">本机时间（24 小时制）</span>
+                </div>
+              </div>
+              <p class="hint form-help">开启自动清理时需填写有效的清理时间（HH:MM）；后台会在本机时间到达该时刻后按上面的保留份数执行。保留份数为 0 时不会自动删除任何备份。</p>
+              <div class="form-row">
+                <label class="form-label" for="notify-check">清理通知</label>
+                <div class="form-control">
+                  <label class="check-inline"><input id="notify-check" type="checkbox"><span>清理完成后接收通知</span></label>
+                </div>
+              </div>
+            </div>
+            <div class="actions-row form-actions">
+              <button class="btn primary" type="button" data-action="save-retention" id="btn-save-retention">保存设置</button>
+              <span class="muted small" id="retention-save-state">—</span>
+            </div>
+          </article>
+          <article class="card retention-status-card">
+            <div class="card-head"><h3>清理计划与结果</h3><span class="muted small" id="retention-updated-at">—</span></div>
+            <dl class="kv">
+              <div><dt>下次自动清理</dt><dd class="plain" id="retention-next-cleanup">—</dd></div>
+              <div><dt>最近一次清理</dt><dd class="plain" id="retention-last-cleanup">—</dd></div>
+              <div><dt>最近清理状态</dt><dd class="plain" id="retention-last-state">—</dd></div>
+              <div><dt>最近清理摘要</dt><dd class="plain" id="retention-last-summary">—</dd></div>
+              <div><dt>当前策略</dt><dd class="plain" id="retention-policy-text">—</dd></div>
+            </dl>
+            <p class="hint">清理任务会出现在「任务」页面；被清理的记录会进入回收站（<code>.guicang-trash</code>），在彻底清除前仍可还原。移入回收站不会立即释放磁盘空间，彻底清除后才会释放。</p>
+          </article>
+        </div>
+        <article class="card cleanup-preview-card">
+          <div class="card-head"><h3>清理预览</h3><span class="muted small" id="cleanup-preview-meta">尚未预览</span></div>
+          <div class="toolbar cleanup-toolbar">
+            <button class="btn" type="button" data-action="preview-cleanup" id="btn-preview-cleanup">预览清理</button>
+            <button class="btn danger-ghost" type="button" data-action="run-cleanup" id="btn-run-cleanup">立即清理</button>
+            <span class="hint cleanup-toolbar-hint">「立即清理」按已保存的保留策略执行，执行前会再次确认并获取最新预览；仅把符合条件的旧备份记录移入回收站，不会直接永久删除。</span>
+          </div>
+          <div id="cleanup-preview-warnings" class="notice notice-warn" hidden></div>
+          <div id="cleanup-preview-summary" class="cleanup-summary" hidden></div>
+          <div id="cleanup-preview-empty" class="empty" hidden></div>
+          <div id="cleanup-preview-wrap" class="table-wrap" hidden>
+            <table class="table" id="cleanup-preview-table">
+              <thead><tr><th>设备</th><th>类型</th><th>备份名称</th><th>备份时间</th><th class="num">大小</th></tr></thead>
+              <tbody id="cleanup-preview-body"></tbody>
+            </table>
+          </div>
+          <p class="hint" id="cleanup-preview-note">点击「预览清理」查看按当前已保存策略将被移入回收站的备份；预览不会修改任何文件。预览基于已保存的设置，修改表单后请先保存再重新预览。</p>
+        </article>
+      </section>
+
+      <!-- ====================== 任务 ====================== -->
+      <section class="panel" id="panel-tasks" data-panel="tasks" role="tabpanel" aria-label="任务">
+        <p class="lead">查看手机备份、完整性校验、清理、跨设备还原等任务的进度与结果。进行中的任务每 2 秒自动刷新；进行中的任务可尝试取消，处于失败 / 部分完成 / 已取消状态的清理任务可重试。删除仅移除任务记录，不会删除任何备份文件。</p>
+        <div id="tasks-notice" class="notice notice-warn" hidden></div>
+        <div class="toolbar tasks-toolbar">
+          <span class="task-count" id="tasks-summary">—</span>
+          <span class="muted small" id="tasks-updated-at">—</span>
+          <button class="btn ghost small" type="button" data-action="refresh-tasks"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-refresh"></use></svg>刷新</button>
+        </div>
+        <article class="card tasks-card">
+          <div class="card-head"><h3>进行中</h3><span class="badge accent" id="tasks-active-count">0</span></div>
+          <div id="tasks-active-list" class="task-list"><p class="muted small">加载中…</p></div>
+        </article>
+        <article class="card tasks-card">
+          <div class="card-head"><h3>历史记录</h3><span class="badge" id="tasks-history-count">0</span></div>
+          <div id="tasks-history-list" class="task-list"><p class="muted small">加载中…</p></div>
+        </article>
+        <p class="hint">若取消或重试被后端拒绝（HTTP 409，例如任务状态已变化或该类型不支持该操作），页面会提示后端返回的原因并刷新任务列表。手机备份的暂停/继续/重试需在手机上操作；NAS 端取消备份只会结束任务记录并保留已接收的文件。</p>
+      </section>
+
+      <!-- ====================== 跨设备还原 ====================== -->
+      <section class="panel" id="panel-restore" data-panel="restore" role="tabpanel" aria-label="跨设备还原">
+        <p class="lead">通过只读共享，把一台来源手机中已校验的完整备份提供给另一台手机还原。共享期间请保持 NAS 在线并让本页开启；等目标手机完成还原后再结束共享。</p>
+        <div id="restore-notice" class="notice notice-warn" hidden></div>
+        <article class="card restore-guide">
+          <div class="card-head"><h3>如何跨设备还原</h3><span class="muted small">只读共享 · 仅使用已校验的完整备份</span><button class="btn ghost small" type="button" data-action="refresh-restore"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-refresh"></use></svg>刷新</button></div>
+          <ol class="restore-steps">
+            <li><span class="step-num">1</span><div><strong>选择来源手机并开启只读共享</strong><small>在下方「可共享的来源」中选择一台拥有已校验完整备份的手机，点击「开启只读共享」。NAS 会为该来源手机的完整备份准备只读共享。</small></div></li>
+            <li><span class="step-num">2</span><div><strong>在目标手机上选择本 NAS 还原</strong><small>在目标手机上打开「智能存储恢复」或「备份恢复」，选择本 NAS（本机存储），再选择来源手机的共享备份版本并按手机提示完成还原。</small></div></li>
+            <li><span class="step-num">3</span><div><strong>等手机完成后点「结束共享」</strong><small>共享开启期间请保持 NAS 在线并让本页保持开启，直到手机完成还原；然后点击「结束共享」。提前结束会让手机无法继续读取共享备份，需要重新开启后再试。</small></div></li>
+          </ol>
+          <p class="hint">只读共享不会修改或删除来源手机与 NAS 中的原始备份；只有已校验的完整备份会列入可共享来源。若目标手机没有出现共享，请确认它连接的是同一局域网，并重新进入「智能存储」或「备份恢复」。</p>
+        </article>
+        <div class="grid-2 restore-grid">
+          <article class="card restore-active-card">
+            <div class="card-head"><h3>当前共享</h3><span class="badge" id="restore-active-badge">未开启</span></div>
+            <div id="restore-active"><p class="muted small">当前没有进行中的只读共享。</p></div>
+          </article>
+          <article class="card restore-sources-card">
+            <div class="card-head"><h3>可共享的来源</h3><span class="muted small" id="restore-sources-meta">—</span></div>
+            <div id="restore-sources"><p class="muted small">加载中…</p></div>
+          </article>
+        </div>
+        <article class="card restore-history-card">
+          <div class="card-head"><h3>共享历史</h3><span class="muted small">最近记录在前 · 最多显示 10 条</span></div>
+          <div id="restore-history"><p class="muted small">暂无共享记录。</p></div>
+        </article>
+      </section>
+
+      <!-- ====================== 云设备 ====================== -->
+      <section class="panel" id="panel-cloud" data-panel="cloud" role="tabpanel" aria-label="云设备">
+        <p class="lead">查看当前小米账号下的云端存储设备记录。读取云端目录可能需要数秒；标有「本机」的是当前设备记录，受到保护、不能在此注销。注销旧设备只会移除云端记录，NAS 中已保存的备份文件不会删除。</p>
+        <div id="cloud-notice" class="notice notice-warn" hidden></div>
+        <article class="card cloud-card">
+          <div class="card-head"><h3>云端存储设备</h3><span class="muted small" id="cloud-meta">—</span><button class="btn ghost small" type="button" data-action="refresh-cloud" id="btn-refresh-cloud">刷新</button></div>
+          <div id="cloud-list"><p class="muted small">加载中…</p></div>
+        </article>
+        <p class="hint">若提示需要登录（<code>login_required</code>），请先到「小米登录」完成扫码授权后返回刷新。注销云端设备需要确认，提交时会携带当前目录版本，以免基于过期列表误删；注销后本应用内无法撤销，请先在手机上确认该设备不再使用。</p>
+      </section>
+
+      <!-- ====================== 备份位置 ====================== -->
+      <section class="panel" id="panel-locations" data-panel="locations" role="tabpanel" aria-label="备份位置">
+        <p class="lead">决定备份数据保存在这台电脑的哪个文件夹。切换位置会写入应用配置并由桌面后台重新加载存储；默认不会移动文件，除非勾选「同时复制当前备份数据到新位置」。</p>
+        <div id="locations-notice" class="notice notice-warn" hidden></div>
+        <p id="loc-root-warning" class="notice notice-warn" hidden></p>
+        <div id="loc-restart-banner" class="loc-banner" hidden role="status">
+          <span class="spinner dark" aria-hidden="true"></span>
+          <div><strong id="loc-restart-title">正在重启后台以应用新位置…</strong><p id="loc-restart-text">请保持窗口开启，后台恢复后会自动刷新状态。</p></div>
+        </div>
+        <div class="grid-2 loc-top-grid">
+          <article class="card loc-current-card">
+            <div class="card-head"><h3>当前备份位置</h3><span class="badge ok" id="loc-current-badge">—</span></div>
+            <p class="path-line" id="loc-current-path">—</p>
+            <dl class="kv kv-compact">
+              <div><dt>默认位置</dt><dd class="plain" id="loc-default-path">—</dd></div>
+              <div id="loc-pending-row" hidden><dt>待生效位置</dt><dd class="plain" id="loc-pending-path">—</dd></div>
+            </dl>
+            <p class="hint">「当前」与「默认」位置受保护，不能移除记录或删除文件夹。默认位置是尚未自定义备份位置时使用的目录。</p>
+            <div class="loc-current-links">
+              <button class="btn ghost small" type="button" data-tab-link="storage"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-server"></use></svg>调整根目录内的备份子目录</button>
+              <button class="btn ghost small" type="button" data-action="refresh-locations"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-refresh"></use></svg>刷新</button>
+            </div>
+          </article>
+          <article class="card loc-add-card">
+            <div class="card-head"><h3>添加新的备份位置</h3><span class="muted small">选择文件夹或手动输入绝对路径</span></div>
+            <div class="loc-form">
+              <div class="form-row">
+                <label class="form-label" for="loc-path-input">文件夹路径</label>
+                <div class="form-control loc-path-control">
+                  <input id="loc-path-input" class="input" type="text" placeholder="例如 D:\PengpaiBackup" autocomplete="off" spellcheck="false" maxlength="260">
+                  <button class="btn ghost" type="button" data-action="pick-folder" id="btn-location-pick"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-folder"></use></svg><span>选择文件夹…</span></button>
+                </div>
+              </div>
+              <p class="hint form-help">点击「选择文件夹…」由桌面后台打开系统文件夹选择器；也可以直接输入或粘贴完整路径。</p>
+              <div class="form-row">
+                <label class="form-label" for="loc-label-input">显示名称 <span class="optional">可选</span></label>
+                <div class="form-control"><input id="loc-label-input" class="input" type="text" placeholder="例如 移动硬盘备份" maxlength="40" autocomplete="off"></div>
+              </div>
+              <label class="check-card" for="loc-migrate-check">
+                <input type="checkbox" id="loc-migrate-check" checked>
+                <span><strong>同时复制当前备份数据到新位置</strong><small>推荐。把当前所有备份记录复制到新文件夹后再切换，原目录及其中文件会保留。取消勾选则仅切换位置，新位置中已有的备份记录会立即显示；迁移期间请勿关闭应用。</small></span>
+              </label>
+              <div class="actions-row form-actions">
+                <button class="btn primary" type="button" data-action="set-location" id="btn-location-submit">设为备份位置</button>
+                <span class="hint" id="loc-form-hint">应用新位置时后台可能会短暂重启，页面会自动等待并恢复。</span>
+              </div>
+            </div>
+          </article>
+        </div>
+        <article class="card loc-list-card">
+          <div class="card-head"><div><h3>已保存的位置</h3><p class="card-sub">「移除记录」仅从列表移除、不删除文件；「删除文件夹」会递归删除该位置的全部文件，不可恢复。</p></div><span class="muted small" id="loc-updated-at">—</span></div>
+          <div id="loc-list" class="loc-list"><p class="muted small">正在读取已保存的位置…</p></div>
+        </article>
+      </section>
+
+      <!-- ====================== 设备与 Web 服务 ====================== -->
+      <section class="panel" id="panel-settings" data-panel="settings" role="tabpanel" aria-label="设备与 Web 服务">
+        <p class="lead">设置设备在小米云端显示的名称，并决定是否允许通过本机浏览器打开这套管理页面。所有设置保存在本机，不会上传到第三方服务。</p>
+        <div id="settings-notice" class="notice notice-warn" hidden></div>
+        <div class="grid-2 settings-grid">
+          <article class="card device-name-card">
+            <div class="card-head"><div><h3>设备名称</h3><p class="card-sub">用于小米云端的设备识别与手机端发现</p></div><span class="badge" id="device-name-mode-badge">—</span></div>
+            <div class="field-block">
+              <label class="form-label" for="device-name-input">显示名称</label>
+              <div class="name-control">
+                <input id="device-name-input" class="input" type="text" maxlength="32" placeholder="例如 书房备份主机" autocomplete="off" spellcheck="false" aria-describedby="device-name-help">
+                <span class="char-count" id="device-name-count">0/32</span>
+              </div>
+              <p class="hint form-help" id="device-name-help">保存后会更新小米云端记录中的设备显示名称，并在手机端发现时使用。修改可能需要几秒才能在其他设备上看到，如未生效请稍后到「云设备」刷新列表。</p>
+            </div>
+            <dl class="kv kv-compact">
+              <div><dt>本机主机名</dt><dd class="plain mono" id="device-hostname">—</dd></div>
+            </dl>
+            <div class="actions-row form-actions">
+              <button class="btn primary" type="button" data-action="save-device-name" id="btn-save-device-name">保存名称</button>
+              <button class="btn ghost" type="button" data-action="reset-device-name" id="btn-reset-device-name">恢复为主机名</button>
+              <span class="muted small" id="device-name-state">—</span>
+            </div>
+          </article>
+          <article class="card web-service-card">
+            <div class="card-head"><div><h3>Web 管理服务</h3><p class="card-sub">在浏览器中打开与桌面窗口相同的管理界面</p></div><span class="badge" id="web-service-badge">—</span></div>
+            <div class="switch-row">
+              <div class="switch-copy">
+                <strong>启用本机 Web 服务</strong>
+                <p class="hint">默认关闭。开启后，后台会在本机回环地址上提供静态管理页与 API；关闭后，浏览器中的页面会立即无法访问。桌面窗口始终可用。</p>
+              </div>
+              <label class="switch" for="web-service-toggle">
+                <input id="web-service-toggle" type="checkbox" role="switch" aria-label="启用本机 Web 服务">
+                <span class="switch-track" aria-hidden="true"><span class="switch-knob"></span></span>
+                <span class="switch-label" id="web-service-toggle-label">已关闭</span>
+              </label>
+            </div>
+            <div class="web-url-block">
+              <label class="form-label" for="web-url">访问地址</label>
+              <div class="web-url-row">
+                <input id="web-url" class="input mono url-field" type="text" readonly value="http://127.0.0.1:8080/app/pengpai-yueqihe/" aria-describedby="web-url-help">
+                <button class="btn ghost" type="button" data-action="copy-web-url" id="btn-copy-web-url"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-copy"></use></svg>复制地址</button>
+                <button class="btn ghost" type="button" data-action="open-web-url" id="btn-open-web-url"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-external"></use></svg>浏览器打开</button>
+              </div>
+              <p class="hint" id="web-url-help">服务仅监听本机回环地址；桌面窗口与浏览器使用同一套本地 API 和 CSRF 保护，不需要额外登录。</p>
+            </div>
+            <div id="web-service-error" class="notice notice-error" hidden></div>
+            <dl class="kv kv-compact">
+              <div><dt>服务状态</dt><dd class="plain" id="web-service-status">—</dd></div>
+            </dl>
+          </article>
+        </div>
+        <article class="card about-card">
+          <div class="card-head"><div><h3>关于澎湃备份</h3><p class="card-sub">本地优先、轻量、无外部依赖的 Windows 备份管理台</p></div><span class="badge plain">Windows 桌面版</span></div>
+          <p class="hint">澎湃备份 · Pengpai Backup 把小米手机的备份数据保存在你自己的电脑上。所有处理均在本机完成，界面不加载任何外部字体、脚本或统计服务。当前版本 <span class="mono" id="about-version">__VERSION__</span>；Web 页面模式：<span id="about-mode">—</span>。</p>
+          <div class="about-links">
+            <a href="api/v1/health" target="_blank" rel="noopener">健康检查<svg class="icon icon-sm" aria-hidden="true"><use href="#i-external"></use></svg></a>
+            <a href="api/v1/capabilities" target="_blank" rel="noopener">能力清单<svg class="icon icon-sm" aria-hidden="true"><use href="#i-external"></use></svg></a>
+          </div>
+        </article>
+      </section>
+
+      <!-- ====================== 目录与设备（共享根目录内的备份子目录） ====================== -->
+      <section class="panel" id="panel-storage" data-panel="storage" role="tabpanel" aria-label="目录与设备">
+        <p class="lead" id="storage-lead">备份数据全部从磁盘实时读取。本页在共享根目录下选择或新建具体的备份子目录，布局为 <code>.guicang-devices/&lt;设备&gt;--&lt;12位ID&gt;/{.AllBackup,.AppBackup}/&lt;时间戳&gt;/</code>。若要更换整个备份存放位置，请前往「备份位置」。</p>
+        <div id="storage-managed-note" class="notice notice-info" hidden><strong>备份位置由「备份位置」统一管理。</strong> 本页只读展示当前目录的容量与设备信息；更换存放位置请前往「备份位置」，后台会在保存后重启并自动应用新位置。<button class="btn ghost small" type="button" data-tab-link="locations">前往备份位置</button></div>
+        <div id="storage-warnings" class="notice notice-warn" hidden></div>
+
+        <div class="grid-2">
+          <article class="card capacity-card">
+            <div class="card-head"><h3>存储容量</h3><span class="muted small mono" id="cap-path">—</span></div>
+            <div class="cap-bar" role="img" aria-label="磁盘使用率"><div class="cap-fill" id="cap-fill"></div></div>
+            <div class="cap-legend">
+              <span>已用 <strong id="cap-used">—</strong></span>
+              <span>可用 <strong id="cap-free">—</strong></span>
+              <span>总计 <strong id="cap-total">—</strong></span>
+              <span class="cap-pct" id="cap-pct"></span>
+            </div>
+            <p class="hint" id="cap-hint">容量来自 Windows 卷信息接口 GetDiskFreeSpaceExW（无需管理员权限）。</p>
+          </article>
+
+          <article class="card selected-card">
+            <div class="card-head"><h3>当前备份目录</h3><span class="badge" id="selected-badge">未选择</span></div>
+            <p class="path-line" id="selected-path">—</p>
+            <p class="muted small">共享根目录：<span class="mono" id="share-root">—</span></p>
+            <div class="stat-row">
+              <div class="stat"><span class="stat-num" id="stat-devices">—</span><span class="stat-label">设备</span></div>
+              <div class="stat"><span class="stat-num" id="stat-records">—</span><span class="stat-label">备份记录</span></div>
+              <div class="stat"><span class="stat-num" id="stat-incomplete">—</span><span class="stat-label">未完成</span></div>
+              <div class="stat"><span class="stat-num" id="stat-size">—</span><span class="stat-label">记录总大小</span></div>
+            </div>
+          </article>
+        </div>
+
+        <article class="card" id="storage-candidate-card">
+          <div class="card-head"><h3>选择备份目录</h3><div class="card-head-actions"><span class="muted small">仅列出共享根目录下带 <code>.guicang-devices</code> 的候选目录</span><button class="btn ghost small" type="button" data-action="refresh-storage"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-refresh"></use></svg>刷新</button></div></div>
+          <div id="candidate-list" class="candidate-list"></div>
+          <div class="new-dir-row">
+            <label class="sr-only" for="new-dir-name">新目录名称</label>
+            <input id="new-dir-name" class="input" type="text" placeholder="新建目录名，例如 backups 或 手机备份" autocomplete="off" maxlength="80">
+            <button class="btn primary" type="button" data-action="create-dir">新建并选用</button>
+            <span class="hint">在共享根目录下创建该目录与空的 <code>.guicang-devices</code>。可填写多级相对路径（如 <code>storage/backups</code>）。</span>
+          </div>
+        </article>
+
+        <article class="card">
+          <div class="card-head"><h3>设备概览</h3><span class="muted small" id="storage-device-summary">—</span></div>
+          <div id="storage-devices" class="device-chips"><p class="muted small">加载中…</p></div>
+        </article>
+      </section>
+
+      <!-- ====================== 小米登录 ====================== -->
+      <section class="panel" id="panel-session" data-panel="session" role="tabpanel" aria-label="小米登录">
+        <p class="lead">后端按需启动协议子进程 <code>ui_bridge.py</code>，解析逐行 JSON 事件并通过 SSE 推送到本页。手机端实际备份链路由协议运行时负责；本页管理的是会话生命周期与状态。</p>
+        <div class="toolbar session-toolbar"><span class="muted small">扫码授权 · 发布本机存储服务 · 查看协议诊断</span><button class="btn ghost small" type="button" data-action="refresh-session"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-refresh"></use></svg>刷新状态</button></div>
+        <div id="protocol-unavailable" class="notice notice-warn" hidden></div>
+
+        <div class="grid-2 session-grid">
+          <article class="card session-card">
+            <div class="card-head"><h3>会话状态</h3><span class="state-badge" id="session-state-badge" data-state="idle">空闲</span></div>
+            <p class="state-desc" id="session-desc">尚未启动小米会话。</p>
+            <div id="session-error" class="notice notice-error" hidden></div>
+            <ol class="steps" id="session-steps">
+              <li data-step="1"><span class="step-num">1</span><div><strong>连接协议</strong><small>启动 Python 运行时，注入公共根证书</small></div></li>
+              <li data-step="2"><span class="step-num">2</span><div><strong>扫码授权</strong><small>用小米手机扫描二维码</small></div></li>
+              <li data-step="3"><span class="step-num">3</span><div><strong>授权与登记</strong><small>写入凭据并登记存储设备</small></div></li>
+              <li data-step="4"><span class="step-num">4</span><div><strong>发布服务</strong><small>公布存储名称，等待手机发现</small></div></li>
+            </ol>
+            <div class="actions-row">
+              <button class="btn primary" type="button" data-action="session-start" id="btn-session-start">开始扫码登录</button>
+              <button class="btn" type="button" data-action="session-start-resume" id="btn-session-resume">恢复已授权会话</button>
+              <button class="btn" type="button" data-action="session-stop" id="btn-session-stop">停止会话</button>
+              <button class="btn danger-ghost" type="button" data-action="session-logout" id="btn-session-logout">退出登录</button>
+            </div>
+            <dl class="kv" id="session-meta"></dl>
+          </article>
+
+          <article class="card qr-card">
+            <div class="card-head"><h3>扫码授权</h3><span class="muted small" id="qr-countdown"></span></div>
+            <div id="qr-area" class="qr-area">
+              <div class="qr-placeholder"><span class="qr-icon" aria-hidden="true">▦</span><p>尚未开始登录</p><small>点击「开始扫码登录」获取二维码</small></div>
+            </div>
+            <p class="hint">二维码来自协议子进程的 <code>qr</code> 事件，只保存在当前后端进程内存与本页面，不写入日志。若二维码过期，请重新开始登录。</p>
+          </article>
+        </div>
+
+        <div class="grid-2">
+          <article class="card">
+            <div class="card-head"><h3>协议运行时</h3><span class="muted small" id="protocol-state-pill">—</span></div>
+            <dl class="kv" id="protocol-meta"></dl>
+          </article>
+          <article class="card">
+            <div class="card-head"><h3>手机与发布状态</h3><span class="muted small">来自 <code>authorized</code> / <code>published</code> / <code>status</code> 事件</span></div>
+            <div id="session-extra" class="extra-box muted">暂无 status / published 事件。</div>
+          </article>
+        </div>
+
+        <article class="card">
+          <div class="card-head"><h3>协议 stderr / 诊断尾部</h3><span class="muted small">最多 80 行 · 敏感字段已脱敏</span></div>
+          <pre class="logbox" id="protocol-stderr">（暂无）</pre>
+        </article>
+        <article class="card">
+          <div class="card-head"><h3>最近事件</h3><span class="muted small">不含二维码图像内容 · 新事件在前</span></div>
+          <ol class="event-list" id="session-events"></ol>
+        </article>
+      </section>
+
+      <!-- ====================== 运行日志 ====================== -->
+      <section class="panel" id="panel-logs" data-panel="logs" role="tabpanel" aria-label="运行日志">
+        <p class="lead">后端日志位于 <code>&lt;data-dir&gt;\pengpai-win.log</code>；协议 stderr 仅保存在内存环中。日志不记录访问令牌与二维码，stderr 中的敏感字段会尽量脱敏。</p>
+        <div class="toolbar logs-toolbar"><span class="muted small">实时诊断 · 最近 200 行</span><button class="btn ghost small" type="button" data-action="refresh-logs"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-refresh"></use></svg>刷新</button></div>
+        <div class="grid-2">
+          <article class="card">
+            <div class="card-head"><h3>后端日志</h3><span class="muted small mono" id="backend-log-meta">—</span></div>
+            <pre class="logbox" id="backend-log">加载中…</pre>
+          </article>
+          <article class="card">
+            <div class="card-head"><h3>协议 stderr / 诊断</h3><span class="muted small" id="protocol-log-meta">—</span></div>
+            <pre class="logbox" id="protocol-log">（暂无）</pre>
+          </article>
+        </div>
+      </section>
+
+      <footer class="footer">
+        <span>澎湃备份 · 本地优先的 Windows 备份管理台</span>
+        <span class="footer-links">
+          <a href="api/v1/health" target="_blank" rel="noopener">健康检查</a>
+          <a href="api/v1/capabilities" target="_blank" rel="noopener">能力清单</a>
+        </span>
+      </footer>
+    </main>
+  </div>
+</div>
+
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+<dialog id="confirm-dialog" class="dialog" aria-labelledby="dialog-title">
+  <div class="dialog-form">
+    <div class="dialog-icon" aria-hidden="true"><svg class="icon"><use href="#i-alert"></use></svg></div>
+    <h3 id="dialog-title">确认操作</h3>
+    <p id="dialog-message"></p>
+    <label class="check-row" id="dialog-check-row" hidden>
+      <input type="checkbox" id="dialog-check">
+      <span id="dialog-check-label">我确认此操作不可恢复</span>
+    </label>
+    <div class="dialog-actions">
+      <button class="btn ghost" type="button" data-action="dialog-cancel">取消</button>
+      <button class="btn primary" type="button" id="dialog-confirm">确认</button>
+    </div>
+  </div>
+</dialog>
+
+<div id="token-gate" class="gate" hidden>
+  <div class="gate-card">
+    <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 48 48" role="img" aria-hidden="true"><use href="#brand-glyph"></use></svg></span>
+    <h3>需要本地访问令牌</h3>
+    <p>后端启动时启用了 <code>--access-token</code>。请输入配置的令牌；它只保存在当前浏览器的 Cookie 中，用于调用本机 API。</p>
+    <input id="token-input" class="input" type="password" placeholder="访问令牌" autocomplete="off">
+    <div class="dialog-actions">
+      <button class="btn primary" type="button" data-action="token-submit">进入管理页</button>
+    </div>
+    <p class="hint" id="token-error" hidden></p>
+  </div>
+</div>
+
+<script src="app.js" defer></script>
+</body>
+</html>

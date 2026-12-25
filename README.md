@@ -1,0 +1,109 @@
+# 澎湃备份 · Pengpai Backup
+
+面向 Windows 的原生桌面备份管理工具，附带可在 Linux / Docker 运行的网页管理版。
+本仓库是**洁净室重新实现**的 Windows 原生移植（Go 后端 + Python 协议适配 + 纯 Go
+私有 SMB 服务 + 原创图标/桌面壳），不包含原始闭源 FPK 二进制。
+
+当前版本：**1.1.36-native.6**（桌面版）/ **pengpai-desktop 1.0.0**。
+
+![澎湃备份重设计桌面管理界面](native-win/assets/screenshot-desktop.png)
+
+## 功能概览
+
+- **EXE 直接启动**：`pengpai-desktop.exe` 内嵌 WebView2 窗口，不再依赖 BAT；关闭窗口
+  隐藏到系统托盘，再次启动唤回已有窗口，不会重复启动后台。
+- **原创品牌图标**：深青云朵 + 珊瑚备份箭头，多尺寸 ICO 嵌入 EXE（资源管理器、窗口、
+  托盘一致）。
+- **重新设计的完整管理界面**：深青侧栏 + 暖奶油主区，13 个页面（概览、备份记录、
+  文件浏览、回收站、自动保留、任务、跨设备还原、云设备、备份位置、设备与 Web 服务、
+  目录与设备、小米登录、运行日志）。
+- **Web 管理服务默认关闭**：桌面向后端只监听随机回环端口供内嵌窗口使用；在
+  「设备与 Web 服务」开启后才监听
+  `http://127.0.0.1:8080/app/pengpai-yueqihe/`，也可随时关闭，不影响桌面窗口。
+- **防火墙按需确认**：每次启动先只读检查真实入站规则；缺失/路径或端口变化时才中文
+  提示，用户同意并通过 UAC 后创建三条定向规则（SMB TCP 1445、KCP UDP 49520、
+  mDNS UDP 5353）。规则有效时不重复询问；8080 仅回环，无需放行。
+- **云设备名称可修改**：默认取当前电脑名 `COMPUTERNAME`；可改成 1–32 个字符的名称
+  或恢复主机名，运行中协议会重新发布设备名与 mDNS 广播。
+- **备份位置管理**：默认 `%LOCALAPPDATA%\Pengpai\share\Backup`；可选择/输入绝对
+  路径并迁移（逐文件 SHA-256 校验，保留原目录），移除记录或显式删除非当前目录，
+  当前/默认目录受保护，应用会自动重启后台使新位置生效。
+- **保留策略与自动清理**：按设备+类型保留最新 N 份，默认保留 7 份、自动清理关闭；
+  清理只移入回收站，不永久删除，不碰未完成备份。
+- **任务历史、云设备管理、跨设备还原**：任务覆盖手机接收/清理/还原共享；真实云目录
+  可查询并按版本+确认移除历史设备；跨设备还原以 Windows 私有副本实现只读共享视图，
+  已在真实小米 15 Ultra 上验证手机恢复完成且源备份哈希不变。
+- **Linux / Docker 网页版**：同一 Go 后端与内嵌页面可直接在 Linux 监听
+  `127.0.0.1:8080`，提供本机网页管理；见 [DEPLOY-LINUX-DOCKER.md](DEPLOY-LINUX-DOCKER.md)。
+
+## 快速开始（Windows）
+
+从源码构建完整便携包需要 Windows x64、Go 1.27+ 与 Internet 首次下载 Python
+嵌入式运行时/依赖。构建入口和说明见 [native-win/build/README.md](native-win/build/README.md)：
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File native-win\build\build.ps1
+```
+
+产物位于 `native-win\dist\Pengpai-Windows-x64\`。发布目录运行时不需要安装 Go、Python
+或管理员权限；WebView2 使用系统已安装的 Microsoft Edge WebView2 Runtime。
+
+双击 `pengpai-desktop.exe` 即可（`start.cmd` 仅作为旧快捷方式兼容入口）。更完整的
+功能、防火墙、数据位置与已知限制见 [native-win/README-WINDOWS.md](native-win/README-WINDOWS.md)。
+
+## 快速开始（Docker / Linux）
+
+```bash
+docker compose up -d --build
+# http://127.0.0.1:8080/app/pengpai-yueqihe/
+```
+
+或原生 Linux：
+
+```bash
+./native-win/deploy/linux/build-linux.sh
+PENGPAI_SMB=off ./native-win/dist-linux/pengpai-web-linux-amd64 \
+  --data-dir ./pengpai-data --share-dir ./pengpai-data/share \
+  --listen 127.0.0.1:8080 --no-browser
+```
+
+按需求，Linux/Docker 版只提供重新设计的管理页面与基础后端 API，不包含 Windows
+桌面壳、小米手机协议运行时、SMB 助手与手机备份/还原；完整说明、systemd 安装和
+排障见 [DEPLOY-LINUX-DOCKER.md](DEPLOY-LINUX-DOCKER.md)。
+
+## 仓库结构
+
+| 路径 | 说明 |
+|---|---|
+| `native-win/src/` | Go 1.23+ 原生管理后端（标准库 only），含内嵌重设计页面 |
+| `native-win/protocol/` | 适配 Windows/Linux 的原协议 Python 源码（公开根证书、无账号数据） |
+| `native-win/smb/` | 纯 Go SMB 助手（vendored softwarity/smbserver）与协议兼容修复 |
+| `native-win/desktop/` | Windows 桌面壳：WebView2、系统托盘、单实例、防火墙确认（含 vendor） |
+| `native-win/deploy/linux/` | Linux 构建脚本、systemd unit、安装脚本 |
+| `native-win/build/` | Windows 便携包构建、E2E/功能冒烟、工具引导脚本 |
+| `native-win/assets/` + `native-win/pengpai.ico` | 原创图标生成脚本、PNG/SVG、Windows 资源 `.syso` |
+| `native-win/src/web/` | 无外部依赖的 HTML/CSS/JS 重设计管理页面 |
+| `Dockerfile`、`docker-compose.yml`、`.dockerignore` | 仅 Linux 网页版的镜像与 Compose |
+| `DEPLOY-LINUX-DOCKER.md` | Docker/Linux 部署、持久化与 systemd 说明 |
+
+## 测试与验证
+
+在 Windows 开发环境已验证：
+
+- Go 后端 `go vet` 干净，**103 个顶层测试**通过；桌面壳 `go vet`/测试通过。
+- 打包基础 E2E **36/36**、新功能 API **34/34**、桌面无界面生命周期自检通过。
+- 真实 WebView2 窗口可见、托盘图标/隐藏/单实例唤回、关闭/恢复；Swipe Navigation
+  与浏览器快捷键导航已关闭，不会出现左右回退箭头。
+- 真实用户 UAC 批准后三条防火墙定向规则创建并逐项校验；真实账号默认设备名更新为
+  当前电脑名；现有真实备份 11 文件哈希未变。
+- 真实手机完成一次跨设备还原；Linux Go 后端（管理网页版）已用 `GOOS=linux` 交叉
+  编译通过。完整的 Docker 容器构建需在带 Docker daemon 的机器上执行。
+
+## 隐私与不包含内容
+
+本仓库只提交可为 Windows/Linux 重新构建的洁净室源码、构建/部署脚本、文档、图标和
+第三方许可。**不包含**：原始 FPK、闭源 Go ELF、恢复出的原始前端资产、用户真实备份、
+`%LOCALAPPDATA%\Pengpai` 数据、本机日志、账号/证书/签名密钥、临时工具缓存、生成的
+便携运行包或测试产物。原闭源二进制与第三方商标权利归各自权利人；详见
+[native-win/THIRD-PARTY-NOTICES.md](native-win/THIRD-PARTY-NOTICES.md) 及各组件内的
+`LICENSE` 文件。请只在可信局域网内使用管理/备份功能，不要把管理页面映射到公网。

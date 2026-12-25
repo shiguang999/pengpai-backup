@@ -1,0 +1,26 @@
+[Unit]
+Description=Pengpai Backup local web management page
+Documentation=https://github.com/shiguang999/pengpai-backup
+After=network.target
+
+[Service]
+Type=simple
+User=pengpai-backup
+Group=pengpai-backup
+WorkingDirectory=/var/lib/pengpai-backup
+ExecStart=/opt/pengpai-backup/pengpai-web --data-dir /var/lib/pengpai-backup --share-dir /var/lib/pengpai-backup/share --listen 127.0.0.1:8080 --no-browser
+Environment=PENGPAI_SMB=off
+Environment=PENGPAI_NO_BROWSER=1
+Restart=on-failure
+RestartSec=3
+
+# The Linux deployment only serves the local management page. Keep it small
+# and confined to its state directory.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/pengpai-backup
+
+[Install]
+WantedBy=multi-user.target

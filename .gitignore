@@ -1,0 +1,12 @@
+# This workspace contains the original closed-source FPK, recovered assets,
+# user backups and local diagnostics. The public repository is a whitelist of
+# the clean-room native port and its deployment files only.
+/*
+!/.gitignore
+!/.gitattributes
+!/.dockerignore
+!/Dockerfile
+!/docker-compose.yml
+!/README.md
+!/DEPLOY-LINUX-DOCKER.md
+!/native-win/

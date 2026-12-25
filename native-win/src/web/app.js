@@ -1,0 +1,3785 @@
+/* 澎湃备份 · 本机管理 — fallback UI controller. No frameworks, no external requests. */
+(() => {
+  'use strict';
+
+  const $ = (sel, root = document) => root.querySelector(sel);
+  const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+
+  const SESSION_LABELS = {
+    idle: '空闲', starting: '正在启动', connecting: '正在连接', awaiting_scan: '等待扫码',
+    authorizing: '正在授权', authorized: '已授权', publishing: '正在发布服务', published: '服务已发布',
+    login_required: '需要登录', expired: '授权已过期', error: '出错', stopping: '正在停止',
+    stopped: '已停止', closed: '会话已结束', exited: '进程已退出'
+  };
+  const SESSION_DESC = {
+    idle: '尚未启动小米会话。点击「开始扫码登录」启动协议子进程。',
+    starting: '正在启动 ui_bridge.py 子进程…',
+    connecting: '协议进程正在连接并准备登录。',
+    awaiting_scan: '请用小米手机扫描右侧二维码完成授权。',
+    authorizing: '扫码已确认，正在完成授权与设备登记，请稍候。',
+    authorized: '授权成功，正在发布本机存储服务，等待手机发现。',
+    publishing: '正在发布存储服务（可能正在重试），请稍候。',
+    published: '会话已授权且存储服务已发布；手机可在「设备互联 / 备份与恢复」中发现本机。',
+    login_required: '当前没有可用授权，请点击「开始扫码登录」。',
+    expired: '授权已过期，请重新开始扫码登录。',
+    error: '会话出错，请查看下方错误信息与协议 stderr。',
+    stopping: '正在停止协议进程…',
+    stopped: '会话已停止。已授权凭据保留在协议数据目录，可稍后恢复会话。',
+    closed: '协议进程已结束本次会话。',
+    exited: '协议进程已退出；请查看错误信息与 stderr 后重试。'
+  };
+  const STATE_TONE = {
+    published: 'ok', authorized: 'ok',
+    starting: 'warn', connecting: 'warn', awaiting_scan: 'warn', authorizing: 'warn', publishing: 'warn',
+    login_required: 'warn', expired: 'warn', stopping: 'warn',
+    error: 'bad', exited: 'bad',
+    idle: 'idle', stopped: 'idle', closed: 'idle'
+  };
+  const STEP_INDEX = {
+    idle: 0, starting: 0, connecting: 0, error: 0, stopping: 0, stopped: 0, closed: 0, exited: 0,
+    login_required: 0, expired: 0, awaiting_scan: 1, authorizing: 2, authorized: 3, publishing: 3, published: 4
+  };
+
+  // Task / cloud / restore labels. Keep original product terms where they exist
+  // and fall back to the raw backend value for unknown future states.
+  const TASK_KIND_LABELS = {
+    backup: '手机备份', verify: '完整性校验', restore: '还原记录', 'restore-share': '跨设备还原',
+    'content-delete': '内容删除', cleanup: '文件清理', staging: '文件处理'
+  };
+  const TASK_STATE_LABELS = {
+    waiting_phone: '等待手机操作', phone_started: '手机已开始备份', receiving: '正在接收',
+    verifying: '正在校验', staging: '正在处理', completed: '已完成', partial: '需检查',
+    failed: '失败', paused: '已暂停', cancelled: '已取消', canceled: '已取消', running: '正在处理',
+    pending: '等待中', queued: '排队中', preparing: '准备中', starting: '正在启动', active: '进行中'
+  };
+  const TASK_ACTIVE_STATES = ['receiving', 'running', 'paused', 'verifying', 'staging', 'waiting_phone', 'phone_started', 'pending', 'queued', 'preparing', 'starting', 'active', 'in_progress'];
+  const TASK_TERMINAL_STATES = ['completed', 'partial', 'failed', 'cancelled', 'canceled'];
+  const TASK_RETRYABLE_STATES = ['failed', 'partial', 'cancelled', 'canceled'];
+  const CLOUD_STATE_LABELS = {
+    online: '在线', offline: '离线', unknown: '未知', connected: '在线', disconnected: '离线'
+  };
+  const RESTORE_STATE_LABELS = {
+    staging: '正在准备', waiting_phone: '共享已开启', preparing: '正在准备', ready: '共享已开启',
+    active: '共享已开启', stopping: '正在结束', completed: '共享已结束', cancelled: '已取消',
+    canceled: '已取消', failed: '失败', paused: '已暂停'
+  };
+
+  // Page chrome (topbar title + subtitle) and the default landing page.
+  const PAGE_META = {
+    overview: ['概览', '本机备份与设备状态一览'],
+    records: ['备份记录', '按设备与时间浏览本机上的备份'],
+    files: ['文件浏览', '只读查看备份目录中的文件'],
+    trash: ['回收站', '被移除的备份记录可在此还原或彻底清除'],
+    retention: ['自动保留', '按份数保留最近的完整备份，旧备份移入回收站'],
+    tasks: ['任务', '备份、校验、清理与还原任务的进度与结果'],
+    restore: ['跨设备还原', '通过只读共享把旧手机备份还原到新手机'],
+    cloud: ['云设备', '管理小米账号下的云端存储设备记录'],
+    locations: ['备份位置', '管理备份数据在本机的存放位置'],
+    settings: ['设备与 Web 服务', '设备显示名称与浏览器访问设置'],
+    storage: ['目录与设备', '在共享根目录下选择备份子目录并查看设备'],
+    session: ['小米登录', '扫码授权并查看协议会话状态'],
+    logs: ['运行日志', '查看后端与协议运行诊断']
+  };
+  const TAB_NAMES = Object.keys(PAGE_META);
+  const DEFAULT_WEB_URL = 'http://127.0.0.1:8080/app/pengpai-yueqihe/';
+  const LOCATION_POLL_MS = 1500;
+  const LOCATION_WAIT_LIMIT_MS = 90000;
+
+  const state = {
+    csrf: '', token: '', capabilities: null,
+    storage: null, records: null, trash: null, files: null, session: null,
+    settings: null, settingsLoaded: false, settingsDirty: false, settingsBusy: false,
+    cleanupPreview: null, cleanupBusy: false, previewBusy: false, retentionUnavailable: false,
+    tasks: null, tasksCounts: null, tasksLoaded: false, tasksError: null, taskBusy: {},
+    tasksEpoch: 0, tasksReqSeq: 0,
+    cloud: null, cloudLoaded: false, cloudLoading: false, cloudError: null,
+    restore: null, restoreLoaded: false, restoreLoading: false, restoreError: null,
+    restoreBusy: '', restoreUnavailable: false, restoreEpoch: 0, restoreReqSeq: 0,
+    prefs: null, prefsLoaded: false, prefsLoading: false, prefsError: null, prefsUnsupported: false,
+    webService: null, webBusy: false, webPendingEnabled: false,
+    deviceNameDirty: false, deviceNameBusy: false,
+    locations: null, locationsLoaded: false, locationsLoading: false, locationsError: null, locationsUnsupported: false,
+    locationsUpdatedAt: null, locationsNotice: null,
+    pickBusy: false, locationBusy: false, locActionBusy: '',
+    locationRestartPending: false, locationRestartAuto: false, locationRestartStartedAt: 0,
+    locationRestartTimer: null, locationTargetPath: '',
+    overviewRefreshing: false, overviewUpdatedAt: null, health: null, recordsError: null,
+    tab: 'overview', filePath: '.', pending: null, sse: null, loading: {}, tickCount: 0
+  };
+
+  const csrfMeta = document.querySelector('meta[name="guicang-csrf"]');
+  state.csrf = csrfMeta ? csrfMeta.content : '';
+
+  // ---------------------------------------------------------------- helpers
+  function esc(value) {
+    return String(value === null || value === undefined ? '' : value)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+  function fmtBytes(n) {
+    n = Number(n);
+    if (!Number.isFinite(n) || n < 0) return '—';
+    if (n < 1024) return `${n} B`;
+    const units = ['KB', 'MB', 'GB', 'TB', 'PB'];
+    let v = n / 1024, i = 0;
+    while (v >= 1024 && i < units.length - 1) { v /= 1024; i++; }
+    return `${v >= 100 ? v.toFixed(0) : v >= 10 ? v.toFixed(1) : v.toFixed(2)} ${units[i]}`;
+  }
+  // Accept ISO strings and Unix timestamps (seconds or milliseconds) so task /
+  // settings / cloud / restore records can all use the same formatter.
+  function toDate(value) {
+    if (value === null || value === undefined || value === '') return null;
+    if (typeof value === 'number') {
+      if (!Number.isFinite(value) || value <= 0) return null;
+      return new Date(value < 1e12 ? value * 1000 : value);
+    }
+    const text = String(value).trim();
+    if (!text) return null;
+    if (/^\d+(\.\d+)?$/.test(text)) {
+      const n = Number(text);
+      if (!Number.isFinite(n) || n <= 0) return null;
+      return new Date(n < 1e12 ? n * 1000 : n);
+    }
+    const d = new Date(text);
+    return Number.isNaN(d.getTime()) ? null : d;
+  }
+  function fmtTime(value) {
+    if (value === null || value === undefined || value === '') return '—';
+    const d = toDate(value);
+    if (!d) {
+      if (typeof value === 'number' || /^\d+(\.\d+)?$/.test(String(value).trim())) return '—';
+      return String(value);
+    }
+    const p = (x) => String(x).padStart(2, '0');
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+  }
+  function firstDefined(...values) {
+    for (let i = 0; i < values.length; i++) {
+      if (values[i] !== undefined && values[i] !== null) return values[i];
+    }
+    return undefined;
+  }
+  function asNumber(value, fallback = 0) {
+    const n = Number(value);
+    return Number.isFinite(n) ? n : fallback;
+  }
+  function asNumberOrNull(value) {
+    if (value === undefined || value === null || value === '') return null;
+    const n = Number(value);
+    return Number.isFinite(n) ? n : null;
+  }
+  function countNum(value) {
+    if (typeof value === 'number' && Number.isFinite(value)) return value;
+    if (typeof value === 'string' && /^\d+$/.test(value.trim())) return Number(value.trim());
+    return null;
+  }
+  function isUnsupportedError(err) {
+    const status = Number(err && err.status);
+    return status === 404 || status === 405 || status === 501;
+  }
+  function badgeToneClass(tone) {
+    return tone === 'ok' || tone === 'warn' || tone === 'bad' || tone === 'accent' ? tone : '';
+  }
+  function badgeClass(tone) {
+    const t = badgeToneClass(tone);
+    return t ? `badge ${t}` : 'badge';
+  }
+  // For the new panels: plain-text notices (escaped by textContent). Existing
+  // panels keep using showNotice() with its bullet formatting.
+  function showPanelNotice(id, text, level) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    if (!text) { el.hidden = true; el.textContent = ''; return; }
+    el.className = `notice ${level === 'error' ? 'notice-error' : level === 'ok' ? 'notice-ok' : 'notice-warn'}`;
+    el.hidden = false;
+    el.textContent = text;
+  }
+  function fmtClock(iso) {
+    if (!iso) return '';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '';
+    const p = (x) => String(x).padStart(2, '0');
+    return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+  }
+  function shortPath(p, max = 46) {
+    p = String(p || '');
+    if (p.length <= max) return p;
+    const parts = p.split(/[\\/]/).filter(Boolean);
+    if (parts.length <= 2) return p;
+    return `${parts[0]}\\…\\${parts.slice(-2).join('\\')}`;
+  }
+  function setPill(id, tone, text) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.dataset.state = tone || 'idle';
+    const span = el.querySelector('span');
+    if (span) span.textContent = text;
+  }
+  function setText(id, text) {
+    const el = document.getElementById(id);
+    if (el) el.textContent = text;
+  }
+  function showNotice(id, messages) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    const list = (Array.isArray(messages) ? messages : [messages]).filter(Boolean);
+    if (!list.length) { el.hidden = true; el.innerHTML = ''; return; }
+    el.hidden = false;
+    el.innerHTML = list.map((m) => `• ${esc(m)}`).join('<br>');
+  }
+  // Inline SVG sprite icon (all symbols live in index.html; nothing external).
+  function icon(name, cls) {
+    const n = String(name || '').replace(/[^a-z0-9-]/g, '');
+    return `<svg class="icon${cls ? ` ${esc(cls)}` : ''}" aria-hidden="true" focusable="false"><use href="#i-${n}"></use></svg>`;
+  }
+  function timeValue(value) {
+    const d = toDate(value);
+    return d ? d.getTime() : 0;
+  }
+  function fmtListTime(value) {
+    const d = toDate(value);
+    if (!d) return value ? String(value) : '—';
+    const p = (x) => String(x).padStart(2, '0');
+    const day = `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+    return d.getFullYear() === new Date().getFullYear() ? day : `${d.getFullYear()}-${day}`;
+  }
+  function setAccessState(id, text, tone) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.textContent = text;
+    el.dataset.tone = tone || 'idle';
+  }
+  function samePath(a, b) {
+    const norm = (v) => String(v === undefined || v === null ? '' : v).trim().replace(/\\/g, '/').replace(/\/+$/, '');
+    const x = norm(a), y = norm(b);
+    if (!x || !y) return false;
+    return x.toLowerCase() === y.toLowerCase();
+  }
+
+  let toastTimer = null;
+  function toast(message, kind = 'info') {
+    const el = $('#toast');
+    if (!el) return;
+    el.textContent = message;
+    el.dataset.kind = kind;
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('show'), kind === 'error' ? 5200 : 3200);
+  }
+
+  async function api(path, options = {}) {
+    const method = (options.method || 'GET').toUpperCase();
+    const headers = Object.assign({ Accept: 'application/json' }, options.headers || {});
+    if (method !== 'GET' && method !== 'HEAD') {
+      headers['X-Guicang-Request'] = '1';
+      if (state.csrf) headers['X-Guicang-CSRF'] = state.csrf;
+      if (options.body !== undefined && !headers['Content-Type']) headers['Content-Type'] = 'application/json';
+    }
+    const init = { method, headers, cache: 'no-store', credentials: 'same-origin' };
+    if (options.body !== undefined) init.body = typeof options.body === 'string' ? options.body : JSON.stringify(options.body);
+    let resp;
+    try {
+      resp = await fetch('api/v1/' + path, init);
+    } catch (err) {
+      throw new Error('无法连接本机管理服务，请确认 guicang-win 仍在运行');
+    }
+    if (resp.status === 401) {
+      showTokenGate();
+      const e = new Error('需要本地访问令牌');
+      e.status = 401;
+      throw e;
+    }
+    let data = null;
+    const ct = resp.headers.get('content-type') || '';
+    if (ct.includes('application/json')) {
+      try { data = await resp.json(); } catch (err) { data = null; }
+    }
+    if (!resp.ok) {
+      const msg = (data && data.error && data.error.message) || (data && data.message) || `请求失败（HTTP ${resp.status}）`;
+      const e = new Error(msg);
+      e.status = resp.status;
+      e.code = data && (data.code || (data.error && data.error.code));
+      e.data = data;
+      throw e;
+    }
+    return data;
+  }
+
+  // ---------------------------------------------------------------- tabs
+  function showTab(name) {
+    if (!TAB_NAMES.includes(name)) name = 'overview';
+    state.tab = name;
+    $$('.nav-item[data-tab]').forEach((b) => {
+      const active = b.dataset.tab === name;
+      b.classList.toggle('is-active', active);
+      if (active) b.setAttribute('aria-current', 'page');
+      else b.removeAttribute('aria-current');
+    });
+    $$('.panel').forEach((p) => p.classList.toggle('is-active', p.dataset.panel === name));
+    const meta = PAGE_META[name] || PAGE_META.overview;
+    setText('page-title', meta[0]);
+    setText('page-subtitle', meta[1]);
+    document.title = `${meta[0]} · 澎湃备份`;
+    // Back to the top of the newly selected page without relying on window.scrollTo.
+    try {
+      if (document.documentElement) document.documentElement.scrollTop = 0;
+      if (document.body) document.body.scrollTop = 0;
+    } catch (err) { /* non-fatal */ }
+    if (name === 'overview') { renderOverview(); refreshOverviewData(); }
+    else if (name === 'storage') {
+      applyStorageModeUi();
+      if (!state.locationsLoaded && !state.locationsUnsupported) loadBackupLocations({ silent: true });
+      loadStorage(); loadRecords();
+    }
+    else if (name === 'records') loadRecords();
+    else if (name === 'trash') loadTrash();
+    else if (name === 'files') loadFiles(state.filePath);
+    else if (name === 'session') refreshSession();
+    else if (name === 'logs') loadLogs();
+    else if (name === 'retention') {
+      if (!state.settingsLoaded) loadSettings();
+      else {
+        renderSettingsStatus();
+        updateRetentionButtons();
+        if (state.cleanupPreview) loadCleanupPreview({ silent: true });
+      }
+    }
+    else if (name === 'tasks') loadTasks();
+    else if (name === 'cloud') {
+      if (!state.cloudLoaded || !state.cloud) loadCloudDevices();
+      else renderCloudDevices();
+    }
+    else if (name === 'restore') loadRestoreShares();
+    else if (name === 'locations') { loadBackupLocations(); loadPreferences({ silent: true }); }
+    else if (name === 'settings') loadPreferences();
+  }
+
+  // ---------------------------------------------------------------- health & capabilities
+  async function loadCapabilities() {
+    try {
+      const caps = await api('capabilities');
+      state.capabilities = caps;
+      if (caps.auth && caps.auth.csrfToken) state.csrf = caps.auth.csrfToken;
+      if (caps.version) { setText('footer-version', caps.version); setText('about-version', caps.version); }
+    } catch (err) { /* non-fatal */ }
+  }
+  async function loadHealth() {
+    try {
+      const h = await api('health');
+      state.health = h;
+      setPill('pill-service', 'ok', `服务在线 · v${h.version}`);
+      if (h.version) {
+        setText('about-version', h.version);
+        if (!state.capabilities || !state.capabilities.version) setText('footer-version', h.version);
+      }
+      if (h.web && h.web.mode) setText('about-mode', h.web.mode);
+    } catch (err) {
+      if (err.status !== 401) setPill('pill-service', 'bad', '服务不可用');
+    }
+  }
+
+  // ---------------------------------------------------------------- storage
+  async function loadStorage(opts = {}) {
+    try {
+      const data = await api('storage');
+      state.storage = data;
+      applyStorage(data);
+    } catch (err) {
+      if (err.status !== 401 && !opts.silent) toast(`读取存储信息失败：${err.message}`, 'error');
+    } finally {
+      renderOverviewIfVisible();
+    }
+  }
+  function applyStorage(data) {
+    if (!data) return;
+    const selected = data.selected || '';
+    const exists = !!data.selectedExists;
+    if (selected && exists) {
+      setPill('pill-storage', 'ok', `备份目录：${shortPath(data.selectedPath, 30)}`);
+    } else if (selected) {
+      setPill('pill-storage', 'warn', '备份目录不可用');
+    } else {
+      setPill('pill-storage', 'warn', '备份目录：未选择');
+    }
+    showNotice('storage-warnings', data.warnings || []);
+
+    const cap = data.capacity || {};
+    const total = Number(cap.totalBytes || 0), free = Number(cap.freeBytes || 0), used = Number(cap.usedBytes || 0);
+    const pct = total > 0 ? Math.max(0, Math.min(100, (used / total) * 100)) : 0;
+    const fill = $('#cap-fill');
+    if (fill) {
+      fill.style.width = `${pct}%`;
+      fill.classList.toggle('is-high', pct >= 85);
+    }
+    setText('cap-path', cap.path || '—');
+    setText('cap-used', fmtBytes(used));
+    setText('cap-free', fmtBytes(free));
+    setText('cap-total', fmtBytes(total));
+    setText('cap-pct', total > 0 ? `已用 ${pct.toFixed(1)}%` : '');
+    const capHint = $('#cap-hint');
+    if (capHint) {
+      capHint.textContent = cap.error
+        ? `读取卷容量失败：${cap.error}`
+        : `容量来自 Windows 卷信息接口 GetDiskFreeSpaceExW（无需管理员权限）。当前统计路径：${cap.path || '—'}`;
+    }
+
+    setText('selected-path', data.selectedPath || '尚未选择备份目录');
+    setText('share-root', data.shareDir || '—');
+    const badge = $('#selected-badge');
+    if (badge) {
+      if (selected && exists) { badge.textContent = '当前使用中'; badge.className = 'badge ok'; }
+      else if (selected) { badge.textContent = '目录不可用'; badge.className = 'badge bad'; }
+      else { badge.textContent = '未选择'; badge.className = 'badge'; }
+    }
+
+    const listEl = $('#candidate-list');
+    if (listEl) {
+      const cands = data.candidates || [];
+      if (!cands.length) {
+        listEl.innerHTML = '<p class="muted small">共享根目录下还没有候选备份目录。可以在下方新建一个，或在别处创建包含 <code>.guicang-devices</code> 的目录并把 <code>--share-dir</code> 指向其上级。</p>';
+      } else {
+        listEl.innerHTML = cands.map((c) => {
+          const isRoot = c.rel === '.';
+          const title = isRoot ? '共享根目录' : esc(c.name);
+          const badges = [
+            c.selected ? '<span class="badge accent">当前</span>' : '',
+            c.hasDevices ? '<span class="badge ok">含备份布局</span>' : '<span class="badge">空目录</span>'
+          ].join('');
+          return `<div class="candidate${c.selected ? ' is-selected' : ''}">
+            <div class="candidate-main">
+              <div class="candidate-name"><span>${title}</span>${badges}</div>
+              <div class="candidate-rel">${isRoot ? '（共享根目录本身）' : `相对路径：${esc(c.rel)}`}</div>
+              <div class="candidate-abs">${esc(c.absPath)}</div>
+            </div>
+            <div class="candidate-actions">
+              <button class="btn small${c.selected ? '' : ' primary'}" type="button" data-action="select-dir" data-rel="${esc(c.rel)}" ${c.selected ? 'disabled' : ''}>${c.selected ? '已选用' : '设为备份目录'}</button>
+            </div>
+          </div>`;
+        }).join('');
+      }
+    }
+    renderStorageStats();
+    renderStorageDevices();
+    applyStorageModeUi();
+    renderOverviewIfVisible();
+  }
+
+  function renderStorageStats() {
+    const rec = state.records;
+    if (!rec) return;
+    const s = rec.summary || {};
+    setText('stat-devices', s.devices !== undefined ? String(s.devices) : '—');
+    setText('stat-records', s.records !== undefined ? String(s.records) : '—');
+    setText('stat-incomplete', s.incomplete !== undefined ? String(s.incomplete) : '—');
+    setText('stat-size', fmtBytes(s.totalBytes || 0));
+  }
+
+  function renderStorageDevices() {
+    const el = $('#storage-devices');
+    if (!el) return;
+    if (!state.records) { el.innerHTML = '<p class="muted small">加载中…</p>'; return; }
+    const devices = state.records.devices || [];
+    if (!devices.length) {
+      el.innerHTML = '<p class="muted small">尚未发现设备备份目录。设备目录格式为 <code>.guicang-devices/&lt;型号&gt;--&lt;12位十六进制ID&gt;/</code>。</p>';
+      setText('storage-device-summary', '0 台设备');
+      return;
+    }
+    setText('storage-device-summary', `${devices.length} 台设备 · 最近备份 ${fmtTime(state.records.summary && state.records.summary.lastBackupAt)}`);
+    el.innerHTML = devices.map((d) => {
+      const name = d.name ? esc(d.name) : '未命名设备';
+      const kinds = (d.folders || []).map((f) => `<span>${esc(f.label || f.kind)} ${f.recordCount || 0}</span>`).join('');
+      return `<div class="device-chip">
+        <div class="device-chip-head"><span>${name}</span><span class="dev-id">${esc(d.id)}</span></div>
+        <div class="device-chip-meta"><span>${d.recordCount} 条记录</span><span>${fmtBytes(d.totalBytes)}</span>${kinds}</div>
+      </div>`;
+    }).join('');
+  }
+
+  // In native.6 the backup root is managed through /api/v1/backup-locations
+  // (the legacy storage/select endpoint rejects directory changes). When the
+  // new API is present this page becomes a read-only storage overview; with an
+  // older backend the original directory picker stays available.
+  function isStorageManaged() {
+    return !!(state.locationsLoaded && !state.locationsUnsupported);
+  }
+  function applyStorageModeUi() {
+    const managed = isStorageManaged();
+    const note = $('#storage-managed-note');
+    if (note) note.hidden = !managed;
+    const lead = $('#storage-lead');
+    if (lead) lead.hidden = managed;
+    const candidateCard = $('#storage-candidate-card');
+    if (candidateCard) candidateCard.hidden = managed;
+  }
+
+  // ---------------------------------------------------------------- records & trash
+  function currentFilters() {
+    return {
+      device: ($('#filter-device') && $('#filter-device').value) || '',
+      kind: ($('#filter-kind') && $('#filter-kind').value) || '',
+      status: ($('#filter-status') && $('#filter-status').value) || ''
+    };
+  }
+  async function loadRecords(opts = {}) {
+    const f = opts.ignoreFilters ? { device: '', kind: '', status: '' } : currentFilters();
+    const params = new URLSearchParams();
+    if (f.device) params.set('device', f.device);
+    if (f.kind) params.set('kind', f.kind);
+    if (f.status) params.set('status', f.status);
+    const qs = params.toString();
+    try {
+      const data = await api('records' + (qs ? '?' + qs : ''));
+      state.records = data;
+      state.recordsError = null;
+      const allDevices = data.devices || [];
+      // Populate device filter with all devices in the selected directory.
+      const sel = $('#filter-device');
+      if (sel && !opts.ignoreFilters) {
+        const prev = sel.value;
+        const options = ['<option value="">全部设备</option>'].concat(allDevices.map((d) => {
+          const label = `${d.name || '未命名设备'} · ${d.id}（${d.recordCount}）`;
+          return `<option value="${esc(d.directory)}">${esc(label)}</option>`;
+        }));
+        sel.innerHTML = options.join('');
+        sel.value = prev;
+        if (sel.value !== prev) sel.value = '';
+      }
+      renderRecords(data, f);
+      renderStorageStats();
+      renderStorageDevices();
+    } catch (err) {
+      if (err.status !== 401) {
+        state.recordsError = err;
+        if (opts.silent) return;
+        state.records = null;
+        renderRecords({ records: [], devices: [], summary: {}, warnings: [`读取备份记录失败：${err.message}`] }, f);
+      }
+    } finally {
+      renderOverviewIfVisible();
+    }
+  }
+
+  function renderRecords(data, filters) {
+    filters = filters || currentFilters();
+    showNotice('records-warnings', data.warnings || []);
+    const s = data.summary || {};
+    setText('records-summary', data.selected ? `共 ${s.records || 0} 条 · 完整 ${s.complete || 0} · 未完成 ${s.incomplete || 0} · ${fmtBytes(s.totalBytes || 0)}` : '未选择备份目录');
+    const body = $('#records-body');
+    const empty = $('#records-empty');
+    if (!body || !empty) return;
+    const records = data.records || [];
+    if (!records.length) {
+      body.innerHTML = '';
+      empty.hidden = false;
+      if (!data.selected) {
+        empty.innerHTML = '<strong>尚未选择备份目录</strong>请先到「备份位置」中设置备份位置，或到「目录与设备」中选择共享根目录内的备份子目录。';
+      } else if (filters.device || filters.kind || filters.status) {
+        empty.innerHTML = '<strong>没有符合筛选条件的记录</strong>可以清除筛选后查看全部记录。';
+      } else {
+        empty.innerHTML = '<strong>还没有备份记录</strong>目录布局应为 <code>.guicang-devices/&lt;设备&gt;--&lt;12位ID&gt;/{.AllBackup,.AppBackup}/&lt;YYYYMMDD_HHMMSS&gt;/</code>，并包含可选的 <code>descript.xml</code> 与 <code>end</code> 标记。手机端开始备份后，记录会出现在这里。';
+      }
+      return;
+    }
+    empty.hidden = true;
+    body.innerHTML = records.map((r) => {
+      const devName = r.deviceName ? esc(r.deviceName) : '未命名设备';
+      const statusBadge = r.complete
+        ? '<span class="badge ok">完整</span>'
+        : '<span class="badge warn">未完成</span>';
+      const kindClass = r.kind === 'app' ? ' app' : '';
+      const skipped = r.skippedLinks ? `<span class="sub">忽略 ${r.skippedLinks} 个链接/重解析点</span>` : '';
+      return `<tr>
+        <td data-label="设备"><div><strong>${devName}</strong><span class="sub mono">${esc(r.deviceId)}</span></div></td>
+        <td data-label="类型"><span class="kind-badge${kindClass}">${esc(r.kindLabel || r.kind)}</span></td>
+        <td data-label="备份时间"><div title="${esc(r.relPath)}"><strong>${esc(fmtTime(r.createdAt))}</strong><span class="sub mono">${esc(r.name)}</span></div></td>
+        <td data-label="状态">${statusBadge}${skipped}</td>
+        <td data-label="大小" class="num">${esc(fmtBytes(r.sizeBytes))}</td>
+        <td data-label="文件数" class="num">${esc(r.fileCount)}</td>
+        <td data-label="操作" class="actions-col">
+          <button class="btn tiny ghost" type="button" data-action="browse-record" data-path="${esc(r.relPath)}">浏览</button>
+          <button class="btn tiny ghost" type="button" data-action="trash-record" data-id="${esc(r.id)}" data-name="${esc(r.name)}">移入回收站</button>
+          <button class="btn tiny danger-ghost" type="button" data-action="delete-record" data-id="${esc(r.id)}" data-name="${esc(r.name)}">永久删除</button>
+        </td>
+      </tr>`;
+    }).join('');
+  }
+
+  async function loadTrash(opts = {}) {
+    try {
+      const data = await api('trash');
+      state.trash = data;
+      renderTrash(data);
+    } catch (err) {
+      if (err.status !== 401 && !opts.silent) renderTrash({ entries: [], warnings: [`读取回收站失败：${err.message}`] });
+    } finally {
+      renderOverviewIfVisible();
+    }
+  }
+  function renderTrash(data) {
+    const el = $('#trash-list');
+    if (!el) return;
+    const warnings = (data && data.warnings) || [];
+    const entries = (data && data.entries) || [];
+    const trashBytes = entries.reduce((sum, t) => sum + asNumber(t && t.sizeBytes, 0), 0);
+    setText('trash-summary', entries.length
+      ? `共 ${entries.length} 条 · 合计 ${fmtBytes(trashBytes)} · 还原后回到原位置，彻底清除后释放空间`
+      : '回收站为空');
+    updateNavBadges();
+    let html = '';
+    if (warnings.length) html += `<div class="notice notice-warn">${warnings.map(esc).join('<br>')}</div>`;
+    if (!entries.length) {
+      html += '<p class="muted small">回收站为空。被移入回收站的备份记录会出现在这里，可还原或彻底清除。</p>';
+    } else {
+      html += entries.map((t) => `<div class="trash-row">
+        <div class="trash-main">
+          <div class="trash-title">${esc(t.name || '记录')}<span class="badge">${esc((t.kind === 'app') ? '应用备份' : '全部备份')}</span><span class="muted small">删除于 ${esc(fmtTime(t.deletedAt))}</span></div>
+          <div class="trash-meta">原路径：<span class="mono">${esc(t.originalRelPath)}</span> · ${esc(fmtBytes(t.sizeBytes))} · ${esc(t.fileCount)} 个文件</div>
+        </div>
+        <div class="trash-actions">
+          <button class="btn tiny ghost" type="button" data-action="restore-trash" data-id="${esc(t.id)}" data-name="${esc(t.name || '')}">还原</button>
+          <button class="btn tiny danger-ghost" type="button" data-action="purge-trash" data-id="${esc(t.id)}" data-name="${esc(t.name || '')}">彻底清除</button>
+        </div>
+      </div>`).join('');
+    }
+    el.innerHTML = html;
+  }
+
+  // ---------------------------------------------------------------- files
+  async function loadFiles(path) {
+    state.filePath = path || '.';
+    try {
+      const data = await api('files?path=' + encodeURIComponent(state.filePath));
+      state.files = data;
+      renderFiles(data);
+    } catch (err) {
+      if (err.status === 401) return;
+      state.files = null;
+      renderFilesError(err);
+    }
+  }
+  function renderFilesError(err) {
+    showNotice('files-warnings', []);
+    const body = $('#files-body');
+    const empty = $('#files-empty');
+    if (body) body.innerHTML = '';
+    if (empty) {
+      empty.hidden = false;
+      empty.innerHTML = `<strong>无法列出此目录</strong>${esc(err.message)}<br><button class="btn small ghost" type="button" data-action="files-goto" data-path=".">回到根目录</button>`;
+    }
+    setText('files-up', '↑ 上级');
+    const up = $('#files-up');
+    if (up) up.disabled = true;
+    const crumbs = $('#file-breadcrumb');
+    if (crumbs) crumbs.innerHTML = '<button class="crumb is-current" type="button" data-action="files-goto" data-path=".">根目录</button>';
+  }
+  function renderFiles(data) {
+    showNotice('files-warnings', data.warnings || []);
+    const path = data.path || '.';
+    const parts = path === '.' ? [] : path.split('/');
+    const crumbs = [];
+    crumbs.push(`<button class="crumb${parts.length === 0 ? ' is-current' : ''}" type="button" data-action="files-goto" data-path=".">根目录</button>`);
+    let prefix = '';
+    parts.forEach((seg, i) => {
+      prefix = prefix ? `${prefix}/${seg}` : seg;
+      crumbs.push('<span class="crumb-sep" aria-hidden="true">/</span>');
+      crumbs.push(`<button class="crumb${i === parts.length - 1 ? ' is-current' : ''}" type="button" data-action="files-goto" data-path="${esc(prefix)}">${esc(seg)}</button>`);
+    });
+    const el = $('#file-breadcrumb');
+    if (el) el.innerHTML = crumbs.join('');
+    const up = $('#files-up');
+    if (up) {
+      up.disabled = !data.parent;
+      up.dataset.parent = data.parent || '';
+    }
+    const body = $('#files-body');
+    const empty = $('#files-empty');
+    if (!body || !empty) return;
+    const entries = data.entries || [];
+    if (!entries.length) {
+      body.innerHTML = '';
+      empty.hidden = false;
+      empty.innerHTML = '<strong>此目录为空</strong>没有可显示的文件或子目录。';
+      return;
+    }
+    empty.hidden = true;
+    body.innerHTML = entries.map((f) => {
+      const isDir = f.type === 'dir';
+      const icon = isDir ? '▸' : '·';
+      const nameHtml = isDir
+        ? `<button class="link-btn" type="button" data-action="files-open" data-path="${esc(f.path)}">${esc(f.name)}</button>`
+        : `<span>${esc(f.name)}</span>`;
+      const action = isDir
+        ? `<button class="btn tiny ghost" type="button" data-action="files-open" data-path="${esc(f.path)}">打开</button>`
+        : `<a class="btn tiny primary" href="api/v1/files/download?path=${encodeURIComponent(f.path)}" download>下载</a>`;
+      return `<tr>
+        <td data-label="名称"><div class="name-cell"><span class="file-icon${isDir ? ' dir' : ''}" aria-hidden="true">${icon}</span>${nameHtml}</div></td>
+        <td data-label="类型"><span class="badge plain">${isDir ? '目录' : '文件'}</span></td>
+        <td data-label="大小" class="num">${isDir ? '—' : esc(fmtBytes(f.size))}</td>
+        <td data-label="修改时间">${esc(fmtTime(f.modifiedAt))}</td>
+        <td data-label="操作" class="actions-col">${action}</td>
+      </tr>`;
+    }).join('');
+  }
+
+  // ---------------------------------------------------------------- session
+  async function refreshSession() {
+    try {
+      const snap = await api('session');
+      applySession(snap);
+    } catch (err) { /* 401 handled in api() */ }
+  }
+
+  function applySession(snap) {
+    if (!snap || !snap.state) return;
+    state.session = snap;
+    const label = SESSION_LABELS[snap.state] || snap.state;
+    const tone = STATE_TONE[snap.state] || 'idle';
+    setPill('pill-session', tone, `小米会话：${label}`);
+    renderSession(snap);
+    renderOverviewIfVisible();
+  }
+
+  function kvRow(key, value, plain) {
+    return `<div><dt>${esc(key)}</dt><dd${plain ? ' class="plain"' : ''}>${esc(value)}</dd></div>`;
+  }
+
+  function renderSession(snap) {
+    const proto = snap.protocol || {};
+    const st = snap.state || 'idle';
+    const label = SESSION_LABELS[st] || st;
+    const badge = $('#session-state-badge');
+    if (badge) { badge.textContent = label; badge.dataset.state = STATE_TONE[st] || 'idle'; }
+    setText('session-desc', SESSION_DESC[st] || '');
+
+    // error notice
+    const errBox = $('#session-error');
+    if (errBox) {
+      if (snap.error && snap.error.code) {
+        errBox.hidden = false;
+        errBox.innerHTML = `<strong>${esc(snap.error.code)}</strong>：${esc(snap.error.message || '')}${snap.error.at ? ` <span class="muted small">（${esc(fmtTime(snap.error.at))}）</span>` : ''}`;
+      } else {
+        errBox.hidden = true;
+        errBox.textContent = '';
+      }
+    }
+
+    // steps
+    const current = STEP_INDEX[st] === undefined ? 0 : STEP_INDEX[st];
+    $$('#session-steps li').forEach((li) => {
+      const step = Number(li.dataset.step);
+      let status = 'pending';
+      if (st === 'published') status = 'done';
+      else if (step <= current) status = step === current ? 'active' : 'done';
+      if ((st === 'login_required' || st === 'expired' || st === 'stopped' || st === 'closed') && step === 1) status = 'done';
+      if (st === 'login_required' && step === 2) status = 'active';
+      if (st === 'error' || st === 'exited') status = step === 1 ? 'done' : 'skipped';
+      if (st === 'awaiting_scan' && step === 2) status = 'active';
+      if (st === 'authorized' && step === 4) status = 'active';
+      if (st === 'publishing' && step === 4) status = 'active';
+      li.dataset.status = status;
+    });
+
+    // buttons
+    const running = !!snap.running;
+    const startBtn = $('#btn-session-start');
+    const resumeBtn = $('#btn-session-resume');
+    const stopBtn = $('#btn-session-stop');
+    const logoutBtn = $('#btn-session-logout');
+    if (startBtn) startBtn.disabled = !proto.available || running || st === 'stopping';
+    if (resumeBtn) resumeBtn.disabled = !proto.available || running || st === 'stopping';
+    if (stopBtn) stopBtn.disabled = !running;
+    if (logoutBtn) logoutBtn.disabled = !proto.available && !running;
+
+    // protocol notice
+    const notice = $('#protocol-unavailable');
+    if (notice) {
+      if (proto.available) {
+        notice.hidden = true;
+      } else {
+        notice.hidden = false;
+        notice.innerHTML = `<strong>协议运行时尚未就绪：</strong>${esc(proto.missing || '未检测到 Python 或 ui_bridge.py')}。后端仍可正常管理存储；请用 <code>--python</code> / <code>--protocol-dir</code> 指定运行时，或把 <code>runtime\\python.exe</code> 与 <code>protocol\\ui_bridge.py</code> 放到程序目录。启动会话前会自动重新探测。`;
+      }
+    }
+    setText('protocol-state-pill', proto.available ? '可用' : '未就绪');
+    const pillEl = $('#protocol-state-pill');
+    if (pillEl) {
+      pillEl.className = `badge ${proto.available ? 'ok' : 'warn'}`;
+    }
+
+    // meta
+    const metaHtml = [
+      kvRow('运行状态', running ? '运行中' : '未运行', true),
+      kvRow('状态', `${label}（${st}）`, true),
+      kvRow('进程 PID', snap.pid ? String(snap.pid) : '—'),
+      kvRow('启动模式', snap.mode === 'resume' ? '恢复已授权会话' : snap.mode === 'login' ? '扫码登录' : '—', true),
+      kvRow('开始时间', fmtTime(snap.startedAt)),
+      kvRow('最近更新', fmtTime(snap.updatedAt)),
+      kvRow('退出码', snap.exitCode === undefined || snap.exitCode === null ? '—' : String(snap.exitCode)),
+      kvRow('事件序号', String(snap.seq || 0))
+    ].join('');
+    const metaEl = $('#session-meta');
+    if (metaEl) metaEl.innerHTML = metaHtml;
+
+    // protocol meta
+    const pmeta = [
+      kvRow('是否可用', proto.available ? '是' : '否', true),
+      kvRow('Python', proto.python || '未找到'),
+      kvRow('Python 来源', proto.pythonSource || '—', true),
+      kvRow('内嵌运行时', proto.embeddedPython ? '是（._pth 已配置）' : '否', true),
+      kvRow('协议目录', proto.protocolDir || '—'),
+      kvRow('协议脚本', proto.script || '未找到 ui_bridge.py'),
+      kvRow('协议数据目录', proto.dataDir || '—'),
+      kvRow('公共根证书', proto.publicRoot ? (proto.publicRoot === 'environment' ? '继承环境变量 PENGPAI_PUBLIC_ROOT' : proto.publicRoot) : '未找到'),
+      kvRow('依赖目录', (proto.pydeps || []).length ? (proto.pydeps || []).join('；') : '—'),
+      kvRow('额外参数', (proto.extraArgs || []).length ? JSON.stringify(proto.extraArgs) : '—')
+    ].join('');
+    const pmetaEl = $('#protocol-meta');
+    if (pmetaEl) pmetaEl.innerHTML = pmeta;
+    if ((proto.warnings || []).length) {
+      const warningsEl = $('#protocol-unavailable');
+      if (warningsEl && proto.available) {
+        warningsEl.hidden = false;
+        warningsEl.className = 'notice notice-warn';
+        warningsEl.innerHTML = (proto.warnings || []).map((w) => `• ${esc(w)}`).join('<br>');
+      }
+    } else if (notice && notice.classList.contains('notice-warn') && proto.available) {
+      notice.className = 'notice notice-warn';
+    }
+
+    renderQR(snap);
+    renderSessionExtra(snap);
+
+    // stderr + recent events
+    const stderrEl = $('#protocol-stderr');
+    if (stderrEl) stderrEl.textContent = (snap.stderrTail && snap.stderrTail.length) ? snap.stderrTail.join('\n') : '（暂无）';
+    const evEl = $('#session-events');
+    if (evEl) {
+      const events = (snap.events || []).slice().reverse().slice(0, 20);
+      if (!events.length) {
+        evEl.innerHTML = '<li class="ev-empty">暂无事件。</li>';
+      } else {
+        evEl.innerHTML = events.map((e) => {
+          let data = '';
+          if (e.data) {
+            try {
+              const copy = Object.assign({}, e.data);
+              data = JSON.stringify(copy);
+              if (data.length > 160) data = data.slice(0, 157) + '…';
+            } catch (err) { data = ''; }
+          }
+          return `<li><span class="ev-time">${esc(fmtClock(e.at))}</span><span class="ev-name">${esc(e.event)}</span><span class="ev-data">${esc(data)}</span></li>`;
+        }).join('');
+      }
+    }
+  }
+
+  function qrPlaceholder(snap) {
+    const st = snap.state || 'idle';
+    let title = '尚未开始登录', sub = '点击「开始扫码登录」获取二维码';
+    switch (st) {
+      case 'starting': case 'connecting': case 'authorizing': title = '正在准备…'; sub = '请稍候，二维码或授权进度会实时显示'; break;
+      case 'awaiting_scan': title = '正在获取二维码…'; sub = '若长时间没有显示，请查看下方 stderr 与事件'; break;
+      case 'login_required': title = '需要登录'; sub = '点击「开始扫码登录」获取二维码'; break;
+      case 'expired': title = '授权已过期'; sub = '请重新开始扫码登录'; break;
+      case 'authorized': case 'publishing': case 'published': title = '已完成授权'; sub = '当前会话无需扫码'; break;
+      case 'error': case 'exited': title = '会话出错'; sub = '请查看错误信息与协议 stderr 后重试'; break;
+      case 'stopping': title = '正在停止…'; sub = ''; break;
+      case 'stopped': case 'closed': title = '会话已结束'; sub = '点击「开始扫码登录」重新获取二维码'; break;
+      default: break;
+    }
+    return `<div class="qr-placeholder"><span class="qr-icon" aria-hidden="true">▦</span><p>${esc(title)}</p><small>${esc(sub)}</small></div>`;
+  }
+
+  function renderQR(snap) {
+    const area = $('#qr-area');
+    if (!area) return;
+    const qr = snap.qr;
+    if (qr && qr.dataUrl && /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(qr.dataUrl)) {
+      const expired = qr.expiresAt && (Date.now() / 1000 >= qr.expiresAt);
+      area.innerHTML = `<div class="qr-frame">
+        <img src="${esc(qr.dataUrl)}" alt="小米登录二维码" width="260" height="260" decoding="async">
+        <div class="qr-expired" id="qr-expired" ${expired ? '' : 'hidden'}>
+          二维码已过期
+          <small>请点击下方按钮重新获取</small>
+          <button class="btn small primary" type="button" data-action="session-start">重新开始登录</button>
+        </div>
+      </div>`;
+      updateQRCountdown();
+      return;
+    }
+    area.innerHTML = qrPlaceholder(snap);
+    setText('qr-countdown', '');
+  }
+
+  function updateQRCountdown() {
+    const snap = state.session;
+    const el = $('#qr-countdown');
+    if (!snap || !snap.qr || !snap.qr.dataUrl) { if (el) el.textContent = ''; return; }
+    const exp = Number(snap.qr.expiresAt || 0);
+    const overlay = $('#qr-expired');
+    if (!exp) { if (el) el.textContent = ''; if (overlay) overlay.hidden = true; return; }
+    const remaining = Math.floor(exp - Date.now() / 1000);
+    if (remaining > 0) {
+      if (el) el.textContent = `二维码有效期约 ${Math.floor(remaining / 60)} 分 ${String(remaining % 60).padStart(2, '0')} 秒`;
+      if (overlay) overlay.hidden = true;
+    } else {
+      if (el) el.textContent = '二维码已过期';
+      if (overlay) overlay.hidden = false;
+    }
+  }
+
+  function renderSessionExtra(snap) {
+    const el = $('#session-extra');
+    if (!el) return;
+    const blocks = [];
+    if (snap.authorized) {
+      const a = snap.authorized;
+      blocks.push(`<div class="extra-block"><h4>授权信息（authorized）</h4><div class="tok">
+        ${a.idLastFour ? `<span>账号尾号 ${esc(a.idLastFour)}</span>` : ''}
+        ${a.expiresAt ? `<span>有效期至 ${esc(fmtTime(new Date(a.expiresAt * 1000).toISOString()))}</span>` : ''}
+        ${a.at ? `<span>事件时间 ${esc(fmtTime(a.at))}</span>` : ''}
+      </div></div>`);
+    }
+    if (snap.published) {
+      const p = snap.published;
+      blocks.push(`<div class="extra-block"><h4>发布状态（published）</h4><div class="tok">
+        ${p.name ? `<span>存储名称 ${esc(p.name)}</span>` : ''}
+        <span>DFS 就绪 ${p.dfsReady ? '是' : '否'}</span>
+        ${p.at ? `<span>${esc(fmtTime(p.at))}</span>` : ''}
+      </div></div>`);
+    }
+    if (snap.network && Object.keys(snap.network).length) {
+      blocks.push(`<div class="extra-block"><h4>网络（network）</h4><pre>${esc(JSON.stringify(snap.network, null, 2))}</pre></div>`);
+    }
+    if (snap.publicationRetry) {
+      const r = snap.publicationRetry;
+      blocks.push(`<div class="extra-block"><h4>发布重试（publication_retry）</h4><pre>${esc(JSON.stringify(r, null, 2))}</pre></div>`);
+    }
+    if (snap.phone && Object.keys(snap.phone).length) {
+      blocks.push(`<div class="extra-block"><h4>手机状态（status）</h4><pre>${esc(JSON.stringify(snap.phone, null, 2))}</pre></div>`);
+    }
+    if (snap.discovery && Object.keys(snap.discovery).length) {
+      blocks.push(`<div class="extra-block"><h4>发现状态（discovery_status）</h4><pre>${esc(JSON.stringify(snap.discovery, null, 2))}</pre></div>`);
+    }
+    if (!blocks.length) {
+      el.className = 'extra-box muted';
+      el.textContent = '暂无 status / published 事件。';
+    } else {
+      el.className = 'extra-box';
+      el.innerHTML = blocks.join('');
+    }
+  }
+
+  // ---------------------------------------------------------------- logs
+  async function loadLogs() {
+    try {
+      const [backend, protocol] = await Promise.all([
+        api('logs?source=backend&lines=200'),
+        api('logs?source=protocol&lines=200')
+      ]);
+      const bEl = $('#backend-log');
+      if (bEl) bEl.textContent = (backend.lines && backend.lines.length) ? backend.lines.join('\n') : '（日志为空）';
+      setText('backend-log-meta', `${backend.file || 'pengpai-win.log'} · ${backend.count || 0} 行${backend.truncated ? ' · 已截断' : ''}`);
+      const pEl = $('#protocol-log');
+      if (pEl) pEl.textContent = (protocol.lines && protocol.lines.length) ? protocol.lines.join('\n') : '（暂无）';
+      setText('protocol-log-meta', `${protocol.count || 0} 行${protocol.truncated ? ' · 已截断' : ''} · 仅本次进程内存`);
+      [bEl, pEl].forEach((el) => { if (el) el.scrollTop = el.scrollHeight; });
+    } catch (err) {
+      if (err.status !== 401) toast(`读取日志失败：${err.message}`, 'error');
+    }
+  }
+
+  // ---------------------------------------------------------------- retention & cleanup
+  function normalizeSettings(data) {
+    let s = data;
+    if (s && typeof s === 'object' && !Array.isArray(s) && s.retention === undefined && s.settings && typeof s.settings === 'object' && !Array.isArray(s.settings)) s = s.settings;
+    if (!s || typeof s !== 'object' || Array.isArray(s)) return null;
+    const out = Object.assign({}, s);
+    if (out.retention !== undefined) {
+      const n = Number(out.retention);
+      out.retention = Number.isFinite(n) ? Math.max(0, Math.min(100, Math.round(n))) : 0;
+    }
+    if (out.autoCleanup !== undefined) out.autoCleanup = !!out.autoCleanup;
+    if (out.notify !== undefined) out.notify = !!out.notify;
+    if (out.cleanupTime !== undefined && out.cleanupTime !== null) out.cleanupTime = String(out.cleanupTime).trim();
+    return out;
+  }
+  function populateSettingsForm(s) {
+    if (!s) return;
+    const ri = $('#retention-input');
+    if (ri) {
+      const n = Number(s.retention);
+      ri.value = Number.isFinite(n) ? String(Math.max(0, Math.min(100, Math.round(n)))) : '7';
+    }
+    const ac = $('#auto-cleanup-check');
+    if (ac) ac.checked = !!s.autoCleanup;
+    const ti = $('#cleanup-time-input');
+    if (ti) {
+      const t = String(s.cleanupTime === undefined || s.cleanupTime === null ? '' : s.cleanupTime).trim();
+      ti.value = /^([01]\d|2[0-3]):[0-5]\d/.test(t) ? t.slice(0, 5) : '03:30';
+    }
+    const nc = $('#notify-check');
+    if (nc) nc.checked = !!s.notify;
+  }
+  function applySettings(data, opts = {}) {
+    const s = normalizeSettings(data);
+    if (!s) return false;
+    state.settings = Object.assign({}, state.settings || {}, s);
+    state.settingsLoaded = true;
+    state.retentionUnavailable = false;
+    const shouldPopulate = opts.populate === true ? true : (opts.populate === false ? false : !state.settingsDirty);
+    if (shouldPopulate) populateSettingsForm(state.settings);
+    renderSettingsStatus();
+    updateRetentionButtons();
+    return true;
+  }
+  function lastCleanupStateLabel(value) {
+    const s = String(value === undefined || value === null ? '' : value);
+    if (s === 'completed') return '已完成';
+    if (s === 'partial') return '部分完成（部分旧备份未能移入回收站）';
+    if (s === 'failed') return '失败';
+    if (s === 'skipped') return '已跳过（当时没有可用的备份目录）';
+    return s || '—';
+  }
+  function fmtCleanupSummary(value) {
+    if (value === null || value === undefined || value === '') return '—';
+    if (typeof value === 'string') return value;
+    if (typeof value === 'number') return String(value);
+    if (typeof value === 'object') {
+      const moved = firstDefined(value.moved, value.movedCount, value.movedRecords, value.removed, value.removedRecords, value.records, value.count, value.eligibleCount);
+      const bytes = firstDefined(value.movedBytes, value.bytes, value.freedBytes, value.sizeBytes);
+      const at = firstDefined(value.at, value.time, value.when, value.finishedAt, value.completedAt, value.lastCleanupAt);
+      const parts = [];
+      if (moved !== undefined) parts.push(`移入回收站 ${moved} 条`);
+      if (bytes !== undefined) parts.push(`合计 ${fmtBytes(bytes)}`);
+      if (at !== undefined) parts.push(fmtTime(at));
+      if (value.state) parts.push(lastCleanupStateLabel(value.state));
+      if (value.message) parts.push(String(value.message));
+      if (value.summary) parts.push(String(value.summary));
+      if (value.error) parts.push(`错误：${value.error}`);
+      if (parts.length) return parts.join(' · ');
+      try { return JSON.stringify(value); } catch (err) { return String(value); }
+    }
+    return String(value);
+  }
+  function renderSettingsStatus() {
+    if (!document.getElementById('panel-retention')) return;
+    const loaded = state.settingsLoaded;
+    const s = state.settings || {};
+    const retention = asNumber(s.retention, 7);
+    const auto = !!s.autoCleanup;
+    const badge = $('#retention-mode-badge');
+    if (badge) {
+      if (!loaded) { badge.textContent = '—'; badge.className = 'badge'; }
+      else if (retention === 0) { badge.textContent = '永久保留'; badge.className = 'badge'; }
+      else if (auto) { badge.textContent = '自动清理已开启'; badge.className = 'badge ok'; }
+      else { badge.textContent = '自动清理已关闭'; badge.className = 'badge warn'; }
+    }
+    let nextText = '—';
+    if (loaded) {
+      if (retention === 0) nextText = '保留份数为 0，不执行自动清理';
+      else if (!auto) nextText = '未开启自动清理';
+      else if (s.nextCleanupAt !== undefined && s.nextCleanupAt !== null && s.nextCleanupAt !== '') nextText = fmtTime(s.nextCleanupAt);
+      else nextText = '已开启，等待后端调度';
+    }
+    setText('retention-next-cleanup', nextText);
+    setText('retention-last-cleanup', loaded ? (s.lastCleanupAt !== undefined && s.lastCleanupAt !== null && s.lastCleanupAt !== '' ? fmtTime(s.lastCleanupAt) : '尚未执行过清理') : '—');
+    setText('retention-last-state', loaded ? lastCleanupStateLabel(s.lastCleanupState) : '—');
+    setText('retention-last-summary', loaded ? fmtCleanupSummary(s.lastCleanupSummary) : '—');
+    let policyText = '—';
+    if (loaded) {
+      policyText = retention === 0
+        ? '永久保留，不自动删除任何备份'
+        : `每台设备每种类型保留最近 ${retention} 份完整备份，其余最旧的完整备份移入回收站`;
+    }
+    setText('retention-policy-text', policyText);
+    setText('retention-updated-at', loaded ? `读取于 ${fmtClock(new Date().toISOString())}` : '—');
+    setText('retention-save-state', state.settingsBusy ? '正在保存…' : state.settingsDirty ? '有未保存的更改' : loaded ? '已同步' : '—');
+  }
+  function updateRetentionButtons() {
+    if (!document.getElementById('panel-retention')) return;
+    const unavailable = !!state.retentionUnavailable;
+    const save = $('#btn-save-retention');
+    if (save) save.disabled = unavailable || state.settingsBusy || (state.loading.settings && !state.settingsLoaded);
+    const preview = $('#btn-preview-cleanup');
+    if (preview) {
+      preview.disabled = unavailable || state.previewBusy || state.cleanupBusy;
+      preview.textContent = state.previewBusy ? '预览中…' : '预览清理';
+    }
+    const run = $('#btn-run-cleanup');
+    if (run) {
+      run.disabled = unavailable || state.cleanupBusy || state.previewBusy;
+      run.textContent = state.cleanupBusy ? '清理中…' : '立即清理';
+    }
+  }
+  function markSettingsDirty() {
+    if (state.settingsBusy) return;
+    state.settingsDirty = true;
+    setText('retention-save-state', '有未保存的更改');
+  }
+  function settingsPayloadFromForm() {
+    const retentionInput = $('#retention-input');
+    const auto = $('#auto-cleanup-check');
+    const timeEl = $('#cleanup-time-input');
+    const notifyEl = $('#notify-check');
+    const raw = retentionInput ? String(retentionInput.value).trim() : '';
+    if (!/^\d+$/.test(raw)) return { error: '保留份数必须是 0–100 的整数（0 表示永久保留）', focus: 'retention-input' };
+    const retention = Number(raw);
+    if (!Number.isInteger(retention) || retention < 0 || retention > 100) {
+      return { error: '保留份数必须是 0–100 的整数（0 表示永久保留）', focus: 'retention-input' };
+    }
+    const autoCleanup = !!(auto && auto.checked);
+    const notify = !!(notifyEl && notifyEl.checked);
+    const cleanupTime = timeEl ? String(timeEl.value || '').trim() : '';
+    if (cleanupTime && !/^([01]\d|2[0-3]):[0-5]\d$/.test(cleanupTime)) {
+      return { error: '每日清理时间格式应为 HH:MM（例如 03:30）', focus: 'cleanup-time-input' };
+    }
+    if (!cleanupTime && autoCleanup) {
+      return { error: '开启自动清理时，请填写有效的每日清理时间（HH:MM）', focus: 'cleanup-time-input' };
+    }
+    const payload = { retention, autoCleanup, notify };
+    // cleanupTime is optional in the backend patch contract; only omit it when
+    // the time field was deliberately cleared while auto cleanup is off.
+    if (cleanupTime) payload.cleanupTime = cleanupTime;
+    return { payload };
+  }
+  async function loadSettings(opts = {}) {
+    if (state.loading.settings) return;
+    state.loading.settings = true;
+    updateRetentionButtons();
+    try {
+      const data = await api('settings');
+      const populate = opts.populate !== undefined ? opts.populate : !state.settingsDirty;
+      const ok = applySettings(data, { populate });
+      if (!ok) throw new Error('自动保留设置响应格式异常');
+      showPanelNotice('retention-notice', '');
+      state.retentionUnavailable = false;
+    } catch (err) {
+      if (err.status === 401) return;
+      if (isUnsupportedError(err)) {
+        state.retentionUnavailable = true;
+        showPanelNotice('retention-notice', `此版本后端未提供自动保留与清理能力（${err.message}）`, 'warn');
+      } else {
+        showPanelNotice('retention-notice', `读取自动保留设置失败：${err.message}`, 'error');
+        if (!opts.silent) toast(`读取自动保留设置失败：${err.message}`, 'error');
+      }
+      renderSettingsStatus();
+    } finally {
+      state.loading.settings = false;
+      updateRetentionButtons();
+    }
+  }
+  async function saveSettings() {
+    if (state.settingsBusy) return;
+    const parsed = settingsPayloadFromForm();
+    if (parsed.error) {
+      toast(parsed.error, 'error');
+      const focusEl = parsed.focus && document.getElementById(parsed.focus);
+      if (focusEl) focusEl.focus();
+      return;
+    }
+    state.settingsBusy = true;
+    updateRetentionButtons();
+    setText('retention-save-state', '正在保存…');
+    try {
+      const resp = await api('settings', { method: 'PUT', body: parsed.payload });
+      state.settingsDirty = false;
+      state.retentionUnavailable = false;
+      const normalized = normalizeSettings(resp);
+      const hasFields = normalized && ['retention', 'autoCleanup', 'cleanupTime', 'notify'].some((k) => normalized[k] !== undefined);
+      if (hasFields) {
+        applySettings(normalized, { populate: true });
+      } else {
+        // Tolerate {"ok":true}-style acknowledgements: merge submitted values,
+        // then fetch the server-computed schedule fields below.
+        state.settings = Object.assign({}, state.settings || {}, parsed.payload);
+        state.settingsLoaded = true;
+        populateSettingsForm(state.settings);
+        renderSettingsStatus();
+      }
+      showPanelNotice('retention-notice', '');
+      toast('自动保留设置已保存', 'ok');
+      if (!normalized || normalized.nextCleanupAt === undefined) {
+        await loadSettings({ silent: true, populate: true });
+      }
+      if (state.cleanupPreview) await loadCleanupPreview({ silent: true });
+    } catch (err) {
+      if (err.status !== 401) {
+        if (isUnsupportedError(err)) {
+          state.retentionUnavailable = true;
+          showPanelNotice('retention-notice', `此版本后端未提供自动保留设置（${err.message}）`, 'warn');
+        } else {
+          showPanelNotice('retention-notice', `保存自动保留设置失败：${err.message}`, 'error');
+        }
+        toast(`保存自动保留设置失败：${err.message}`, 'error');
+      }
+    } finally {
+      state.settingsBusy = false;
+      updateRetentionButtons();
+      setText('retention-save-state', state.settingsDirty ? '有未保存的更改' : state.settingsLoaded ? '已同步' : '—');
+    }
+  }
+  function policyTextFromRetention(retention) {
+    const n = asNumberOrNull(retention);
+    if (n === null) return '';
+    if (n <= 0) return '保留份数为 0，不自动删除任何备份';
+    return `每台设备每种类型保留最近 ${n} 份完整备份，其余最旧的完整备份移入回收站`;
+  }
+  function fmtPolicy(policy) {
+    if (policy === null || policy === undefined || policy === '') return '';
+    if (typeof policy === 'string') return policy;
+    if (typeof policy === 'object') {
+      const parts = [];
+      if (policy.name || policy.id || policy.kind) parts.push(String(policy.name || policy.id || policy.kind));
+      if (policy.retention !== undefined) parts.push(`保留 ${policy.retention} 份`);
+      if (policy.description || policy.message) parts.push(String(policy.description || policy.message));
+      if (parts.length) return parts.join(' · ');
+      try { return JSON.stringify(policy); } catch (err) { return ''; }
+    }
+    return String(policy);
+  }
+  function cleanupKindText(c) {
+    if (c.kindLabel) return String(c.kindLabel);
+    if (c.kind === 'app') return '应用备份';
+    if (c.kind === 'all') return '全部备份';
+    return c.kind ? String(c.kind) : '—';
+  }
+  function normalizeCleanupPreview(data) {
+    let raw = data;
+    if (Array.isArray(raw)) raw = { candidates: raw };
+    raw = raw && typeof raw === 'object' ? raw : {};
+    let list = [];
+    if (Array.isArray(raw.candidates)) list = raw.candidates;
+    else if (Array.isArray(raw.eligibleRecords)) list = raw.eligibleRecords;
+    else if (Array.isArray(raw.records)) list = raw.records;
+    else if (Array.isArray(raw.entries)) list = raw.entries;
+    const candidates = list.filter((c) => c && typeof c === 'object').map((c) => ({
+      id: c.id !== undefined && c.id !== null ? c.id : (c.recordId !== undefined && c.recordId !== null ? c.recordId : ''),
+      name: c.name || c.recordName || c.title || '',
+      deviceName: c.deviceName || c.device || '',
+      deviceId: c.deviceId || '',
+      kind: c.kind || '',
+      kindLabel: c.kindLabel || '',
+      sizeBytes: asNumber(firstDefined(c.sizeBytes, c.bytes, c.size), 0),
+      createdAt: firstDefined(c.createdAt, c.backupAt, c.time, '')
+    }));
+    let eligibleCount = countNum(firstDefined(raw.eligibleCount, raw.candidateCount, raw.count, raw.recordsCount, raw.candidatesCount));
+    if (eligibleCount === null && typeof raw.eligibleRecords === 'number') eligibleCount = raw.eligibleRecords;
+    if (eligibleCount === null) eligibleCount = candidates.length;
+    let bytes = asNumberOrNull(firstDefined(raw.eligibleBytes, raw.bytes, raw.freedBytes, raw.bytesFreed, raw.totalBytes, raw.sizeBytes));
+    if (bytes === null) bytes = candidates.reduce((sum, c) => sum + c.sizeBytes, 0);
+    return {
+      policy: raw.policy !== undefined ? raw.policy : '',
+      retention: raw.retention !== undefined ? raw.retention : (state.settings ? state.settings.retention : undefined),
+      generatedAt: raw.generatedAt,
+      selected: raw.selected || '',
+      warnings: Array.isArray(raw.warnings) ? raw.warnings : [],
+      candidates,
+      eligibleRecords: eligibleCount,
+      bytes
+    };
+  }
+  function renderCleanupPreview(preview, err) {
+    if (!document.getElementById('panel-retention')) return;
+    const meta = $('#cleanup-preview-meta');
+    const summary = $('#cleanup-preview-summary');
+    const empty = $('#cleanup-preview-empty');
+    const wrap = $('#cleanup-preview-wrap');
+    const body = $('#cleanup-preview-body');
+    const warnEl = $('#cleanup-preview-warnings');
+    if (!preview) {
+      if (warnEl) { warnEl.hidden = true; warnEl.textContent = ''; }
+      if (meta) meta.textContent = err ? '预览失败' : '尚未预览';
+      if (summary) { summary.hidden = true; summary.innerHTML = ''; }
+      if (wrap) wrap.hidden = true;
+      if (body) body.innerHTML = '';
+      if (empty) {
+        if (err) {
+          empty.hidden = false;
+          empty.innerHTML = `<strong>无法读取清理预览</strong>${esc(err.message || '请求失败')}`;
+        } else {
+          empty.hidden = true;
+          empty.innerHTML = '';
+        }
+      }
+      return;
+    }
+    if (warnEl) {
+      if (preview.warnings.length) {
+        warnEl.hidden = false;
+        warnEl.className = 'notice notice-warn';
+        warnEl.textContent = `预览提示：${preview.warnings.join('；')}`;
+      } else { warnEl.hidden = true; warnEl.textContent = ''; }
+    }
+    const count = preview.eligibleRecords;
+    const bytes = preview.bytes;
+    const listed = preview.candidates.length;
+    if (meta) meta.textContent = `可清理 ${count} 条 · 合计 ${fmtBytes(bytes)}`;
+    if (summary) {
+      const policyText = fmtPolicy(preview.policy) || policyTextFromRetention(preview.retention);
+      summary.hidden = false;
+      summary.innerHTML = [
+        `<span>可移入回收站 <strong>${esc(count)}</strong> 条旧备份</span>`,
+        `<span>合计大小 <strong>${esc(fmtBytes(bytes))}</strong></span>`,
+        `<span>保留份数 <strong>${esc(preview.retention !== undefined && preview.retention !== null ? preview.retention : '—')}</strong></span>`,
+        policyText ? `<span class="cleanup-summary-policy">策略：${esc(policyText)}。移入回收站不会立即释放磁盘空间，彻底清除后才会释放。</span>` : '',
+        count !== listed ? `<span class="cleanup-summary-policy">后端统计可清理 ${esc(count)} 条；本次明细列出 ${esc(listed)} 条。</span>` : ''
+      ].join('');
+    }
+    if (!listed) {
+      if (wrap) wrap.hidden = true;
+      if (body) body.innerHTML = '';
+      if (empty) {
+        empty.hidden = false;
+        if (count > 0) {
+          empty.innerHTML = `<strong>预览未返回候选明细</strong>后端报告有 ${esc(count)} 条可清理记录（合计 ${esc(fmtBytes(bytes))}），但未列出明细；仍可执行「立即清理」。`;
+        } else {
+          empty.innerHTML = '<strong>没有需要清理的旧备份</strong>按当前保留策略，所有设备与类型的完整备份都在保留份数内；未完成或正在接收的备份不会被清理。';
+        }
+      }
+      return;
+    }
+    if (empty) { empty.hidden = true; empty.innerHTML = ''; }
+    if (wrap) wrap.hidden = false;
+    if (body) {
+      body.innerHTML = preview.candidates.map((c) => {
+        const kindClass = c.kind === 'app' ? ' app' : '';
+        const dev = c.deviceName || c.deviceId || '未命名设备';
+        return `<tr data-record-id="${esc(c.id)}">
+          <td data-label="设备"><div><strong>${esc(dev)}</strong>${c.deviceId ? `<span class="sub mono">${esc(c.deviceId)}</span>` : ''}</div></td>
+          <td data-label="类型"><span class="kind-badge${kindClass}">${esc(cleanupKindText(c))}</span></td>
+          <td data-label="备份名称"><span class="mono small">${esc(c.name || c.id || '—')}</span></td>
+          <td data-label="备份时间">${esc(fmtTime(c.createdAt))}</td>
+          <td data-label="大小" class="num">${esc(fmtBytes(c.sizeBytes))}</td>
+        </tr>`;
+      }).join('');
+    }
+  }
+  async function loadCleanupPreview(opts = {}) {
+    if (state.previewBusy) return null;
+    if (state.retentionUnavailable) {
+      toast('此版本后端未提供自动保留与清理能力', 'error');
+      return null;
+    }
+    state.previewBusy = true;
+    updateRetentionButtons();
+    try {
+      const data = await api('cleanup/preview');
+      const preview = normalizeCleanupPreview(data);
+      state.cleanupPreview = preview;
+      state.retentionUnavailable = false;
+      renderCleanupPreview(preview);
+      return preview;
+    } catch (err) {
+      if (err.status === 401) return null;
+      state.cleanupPreview = null;
+      renderCleanupPreview(null, err);
+      if (isUnsupportedError(err)) {
+        state.retentionUnavailable = true;
+        showPanelNotice('retention-notice', `此版本后端未提供清理预览与清理能力（${err.message}）`, 'warn');
+      } else {
+        showPanelNotice('retention-notice', `读取清理预览失败：${err.message}`, 'error');
+        if (!opts.silent) toast(`读取清理预览失败：${err.message}`, 'error');
+      }
+      return null;
+    } finally {
+      state.previewBusy = false;
+      updateRetentionButtons();
+    }
+  }
+  function cleanupResultText(data, preview) {
+    const d = data && typeof data === 'object' ? data : {};
+    if (typeof d.summary === 'string' && d.summary.trim()) return d.summary.trim();
+    if (typeof d.message === 'string' && d.message.trim()) return d.message.trim();
+    if (typeof d.error === 'string' && d.error.trim() && d.moved === undefined && !(Array.isArray(d.results) && d.results.length)) {
+      return `清理失败：${d.error.trim()}`;
+    }
+    let moved = firstDefined(d.moved, d.movedCount, d.movedRecords, d.removedRecords, d.removed, d.count);
+    if (moved === undefined && Array.isArray(d.movedIds)) moved = d.movedIds.length;
+    if (moved === undefined && Array.isArray(d.results)) moved = d.results.filter((r) => r && r.ok !== false && !r.error).length;
+    if (moved === undefined && Array.isArray(d.trash)) moved = d.trash.length;
+    if (moved === undefined) moved = preview ? preview.eligibleRecords : 0;
+    let bytes = firstDefined(d.movedBytes, d.bytes, d.freedBytes, d.bytesFreed, d.sizeBytes);
+    if (bytes === undefined) bytes = preview ? preview.bytes : 0;
+    const failed = asNumber(d.failed, 0);
+    let text = `已移入回收站 ${moved} 条旧备份`;
+    if (asNumber(bytes) > 0) text += `（合计 ${fmtBytes(bytes)}）`;
+    if (failed > 0) text += `，${failed} 条失败`;
+    if (typeof d.error === 'string' && d.error.trim()) text += `：${d.error.trim()}`;
+    return text;
+  }
+  async function runCleanupFlow() {
+    if (state.cleanupBusy || state.previewBusy) return;
+    if (state.retentionUnavailable) {
+      toast('此版本后端未提供自动保留与清理能力', 'error');
+      return;
+    }
+    const preview = await loadCleanupPreview();
+    if (!preview) return;
+    const count = preview.eligibleRecords;
+    const bytes = preview.bytes;
+    const dirtyNote = state.settingsDirty ? '表单中有未保存的更改，本次清理仍按已保存的保留策略执行。' : '';
+    let message;
+    if (count > 0) {
+      message = `将按已保存的保留策略把 ${count} 条旧备份（合计约 ${fmtBytes(bytes)}）移入回收站 .guicang-trash。清理不会直接永久删除文件；完成后可在「备份记录 → 回收站」还原或彻底清除，彻底清除后不可恢复。${dirtyNote}`;
+    } else {
+      message = `按当前已保存的保留策略，没有需要清理的旧备份。继续将执行一次清理（不会移动任何备份），并在「任务」中生成一条清理任务记录。${dirtyNote}`;
+    }
+    askConfirm({
+      title: '立即清理旧备份',
+      confirmLabel: '立即清理',
+      message,
+      onConfirm: async () => { await runCleanupNow(); }
+    });
+  }
+  async function runCleanupNow() {
+    state.cleanupBusy = true;
+    updateRetentionButtons();
+    try {
+      const data = await api('cleanup', { method: 'POST', body: {} });
+      const d = data && typeof data === 'object' ? data : {};
+      const text = cleanupResultText(d, state.cleanupPreview);
+      const st = String(d.state || '');
+      if (st === 'completed' || (!st && d.ok !== false)) toast(text || '清理完成', 'ok');
+      else if (st === 'cancelled' || st === 'canceled') toast(text || '清理任务已取消', 'info');
+      else toast(text || '清理未完全成功', 'error');
+      showPanelNotice('retention-notice', '');
+      await Promise.allSettled([
+        loadRecords(), loadTrash(), loadTasks({ silent: true }), loadStorage(),
+        loadCleanupPreview({ silent: true }),
+        loadSettings({ silent: true, populate: !state.settingsDirty })
+      ]);
+    } finally {
+      state.cleanupBusy = false;
+      updateRetentionButtons();
+      setText('retention-save-state', state.settingsBusy ? '正在保存…' : state.settingsDirty ? '有未保存的更改' : state.settingsLoaded ? '已同步' : '—');
+    }
+  }
+
+  // ---------------------------------------------------------------- tasks
+  function taskKindLabel(task) {
+    const kind = task && task.kind !== undefined && task.kind !== null ? String(task.kind) : '';
+    return TASK_KIND_LABELS[kind] || (kind ? `其他任务（${kind}）` : '任务');
+  }
+  function taskStateLabel(task) {
+    const st = task && task.state !== undefined && task.state !== null ? String(task.state) : '';
+    return TASK_STATE_LABELS[st] || st || '未知状态';
+  }
+  function isTaskActive(task) {
+    const st = task && task.state !== undefined && task.state !== null ? String(task.state) : '';
+    return TASK_ACTIVE_STATES.includes(st);
+  }
+  function isTaskTerminal(task) {
+    const st = task && task.state !== undefined && task.state !== null ? String(task.state) : '';
+    return TASK_TERMINAL_STATES.includes(st);
+  }
+  function taskStateTone(task) {
+    const st = String((task && task.state) || '');
+    if (st === 'completed') return 'ok';
+    if (st === 'failed') return 'bad';
+    if (st === 'partial' || st === 'paused') return 'warn';
+    if (TASK_ACTIVE_STATES.includes(st)) return 'accent';
+    return 'idle';
+  }
+  function taskRowTone(task) {
+    const st = String((task && task.state) || '');
+    if (TASK_ACTIVE_STATES.includes(st)) return 'active';
+    if (st === 'failed') return 'bad';
+    if (st === 'partial' || st === 'paused') return 'attention';
+    return 'idle';
+  }
+  function taskProgressInfo(task) {
+    const st = String(task.state || '');
+    const kind = String(task.kind || '');
+    const active = isTaskActive(task);
+    const bytes = Math.max(0, asNumber(task.bytes, 0));
+    const total = Math.max(0, asNumber(task.totalBytes, 0));
+    const rawPercent = task.percent;
+    let pct = null;
+    if (rawPercent !== undefined && rawPercent !== null && rawPercent !== '' && Number.isFinite(Number(rawPercent))) pct = Number(rawPercent);
+    const tone = taskStateTone(task);
+    if (total > 0) {
+      if (pct === null) pct = (bytes / total) * 100;
+      if (st === 'completed') pct = 100;
+      pct = Math.max(0, Math.min(100, pct));
+      const rounded = Math.round(pct);
+      return { showBar: true, indeterminate: false, percent: rounded, tone, text: `${rounded}% · ${fmtBytes(bytes)} / ${fmtBytes(total)}` };
+    }
+    if (st === 'completed') {
+      if (bytes > 0 || (pct !== null && pct > 0)) {
+        return { showBar: true, indeterminate: false, percent: 100, tone: 'ok', text: bytes > 0 ? `100% · ${fmtBytes(bytes)}` : '100%' };
+      }
+      return { showBar: false, indeterminate: false, percent: null, tone: 'ok', text: '' };
+    }
+    if (pct !== null && pct > 0) {
+      const rounded = Math.round(Math.max(0, Math.min(100, pct)));
+      let text = `${rounded}%`;
+      if (bytes > 0) text += ` · ${kind === 'backup' ? '已接收' : '已处理'} ${fmtBytes(bytes)}`;
+      return { showBar: true, indeterminate: false, percent: rounded, tone, text };
+    }
+    if (active) {
+      // Active task without a known total: use the native indeterminate
+      // <progress> rendering instead of an inline width (strict CSP).
+      const text = bytes > 0 ? `${kind === 'backup' ? '已接收' : '已处理'} ${fmtBytes(bytes)}` : '';
+      return { showBar: true, indeterminate: true, percent: null, tone, text };
+    }
+    if (bytes > 0) {
+      return { showBar: false, indeterminate: false, percent: null, tone, text: `${kind === 'backup' ? '已接收' : '已处理'} ${fmtBytes(bytes)}` };
+    }
+    return { showBar: false, indeterminate: false, percent: null, tone, text: '' };
+  }
+  function taskProgressHtml(task) {
+    const info = taskProgressInfo(task);
+    const hasSummary = task.summary !== undefined && task.summary !== null && String(task.summary).trim() !== '';
+    const parts = [];
+    if (info.showBar) {
+      const bar = info.indeterminate
+        ? '<progress class="task-progress" aria-label="任务进度（进行中）"></progress>'
+        : `<progress class="task-progress" max="100" value="${esc(info.percent)}" data-tone="${esc(info.tone)}" aria-label="任务进度"></progress>`;
+      const text = info.text || (info.indeterminate ? '等待进度数据' : '');
+      parts.push(`<div class="task-progress-row">${bar}${text ? `<span class="task-progress-text">${esc(text)}</span>` : ''}</div>`);
+    } else if (info.text) {
+      parts.push(`<div class="task-progress-row"><span class="task-progress-text">${esc(info.text)}</span></div>`);
+    }
+    if (hasSummary) parts.push(`<p class="task-summary">${esc(String(task.summary).trim())}</p>`);
+    return parts.join('');
+  }
+  function taskExplicitActions(task) {
+    if (!task) return null;
+    let raw;
+    if (task.allowedActions !== undefined) raw = task.allowedActions;
+    else if (task.availableActions !== undefined) raw = task.availableActions;
+    else if (task.actions !== undefined) raw = task.actions;
+    else return null;
+    if (raw === null) return null;
+    const names = [];
+    if (Array.isArray(raw)) {
+      raw.forEach((item) => {
+        if (typeof item === 'string') names.push(item);
+        else if (item && typeof item === 'object') {
+          const n = item.action || item.name || item.id || item.type;
+          if (n) names.push(String(n));
+        }
+      });
+      return names;
+    }
+    if (raw && typeof raw === 'object') {
+      if (Array.isArray(raw.allowed)) return taskExplicitActions({ allowedActions: raw.allowed });
+      Object.keys(raw).forEach((k) => { if (raw[k] === true) names.push(k); });
+      return names;
+    }
+    return null;
+  }
+  function taskFlag(task, name) {
+    const keys = name === 'cancel' ? ['canCancel', 'cancellable'] : name === 'retry' ? ['canRetry', 'retryable'] : name === 'delete' ? ['canDelete', 'deletable'] : [];
+    for (let i = 0; i < keys.length; i++) {
+      if (typeof task[keys[i]] === 'boolean') return task[keys[i]];
+    }
+    return null;
+  }
+  function taskActionsFor(task) {
+    if (!task || !task.id) return [];
+    const st = String(task.state || '');
+    const kind = String(task.kind || '');
+    const active = isTaskActive(task);
+    const terminal = isTaskTerminal(task);
+    const explicit = taskExplicitActions(task);
+    const allowed = (name, derived) => {
+      const flag = taskFlag(task, name);
+      if (flag !== null) return flag;
+      if (explicit !== null) return explicit.includes(name);
+      return derived;
+    };
+    // Backend contract: cancel is accepted for active tasks (surface it for
+    // backup/cleanup); retry only for cleanup tasks in failed/partial/cancelled;
+    // delete only for terminal tasks. None of these touch backup files.
+    const cancelDerived = active && (kind === 'backup' || kind === 'cleanup');
+    const retryDerived = kind === 'cleanup' && TASK_RETRYABLE_STATES.includes(st);
+    const deleteDerived = terminal;
+    const actions = [];
+    if (allowed('cancel', cancelDerived)) actions.push({ action: 'cancel', label: '取消任务', title: '取消此任务（不会删除已接收的备份文件）', cls: 'btn tiny ghost' });
+    if (allowed('retry', retryDerived)) actions.push({ action: 'retry', label: '重试', title: '按当前保留策略重新执行该清理任务', cls: 'btn tiny' });
+    if (deleteDerived && allowed('delete', true)) actions.push({ action: 'delete', label: '删除记录', title: '仅删除任务记录，备份文件保留', cls: 'btn tiny danger-ghost' });
+    return actions;
+  }
+  function taskActionsHtml(task) {
+    const id = task && task.id !== undefined && task.id !== null ? String(task.id) : '';
+    if (!id) return '';
+    const anyBusy = Object.keys(state.taskBusy || {}).some((k) => k.indexOf(id + ':') === 0);
+    return taskActionsFor(task).map((a) => {
+      const busy = !!state.taskBusy[`${id}:${a.action}`];
+      const disabled = busy || anyBusy;
+      return `<button class="${a.cls}" type="button" data-action="task-${a.action}" data-id="${esc(id)}" title="${esc(a.title)}"${disabled ? ' disabled' : ''}>${busy ? '处理中…' : esc(a.label)}</button>`;
+    }).join('');
+  }
+  function taskItemHtml(task) {
+    const id = task.id !== undefined && task.id !== null ? String(task.id) : '';
+    const kindText = taskKindLabel(task);
+    const stateText = taskStateLabel(task);
+    const tone = taskStateTone(task);
+    const rowTone = taskRowTone(task);
+    const title = task.title !== undefined && task.title !== null && String(task.title).trim() ? String(task.title).trim() : kindText;
+    const meta = [];
+    meta.push(`<span>类型：${esc(kindText)}</span>`);
+    meta.push(`<span>创建：${esc(fmtTime(task.createdAt))}</span>`);
+    if (task.updatedAt !== undefined && task.updatedAt !== null && task.updatedAt !== '') meta.push(`<span>更新：${esc(fmtTime(task.updatedAt))}</span>`);
+    if (task.completedAt !== undefined && task.completedAt !== null && task.completedAt !== '') meta.push(`<span>结束：${esc(fmtTime(task.completedAt))}</span>`);
+    if (task.deviceId) meta.push(`<span class="mono">设备 ${esc(task.deviceId)}</span>`);
+    if (task.recordId) meta.push(`<span class="mono">记录 ${esc(task.recordId)}</span>`);
+    const errorHtml = task.error ? `<p class="task-error" role="status">${esc(task.error)}</p>` : '';
+    const actions = taskActionsHtml(task);
+    return `<article class="task-item" data-task-id="${esc(id)}" data-kind="${esc(task.kind || '')}" data-state="${esc(task.state || '')}" data-tone="${esc(rowTone)}">
+      <div class="task-head">
+        <span class="task-title">${esc(title)}</span>
+        <span class="task-badges"><span class="kind-badge">${esc(kindText)}</span><span class="${badgeClass(tone)}">${esc(stateText)}</span></span>
+      </div>
+      <div class="task-meta">${meta.join('')}</div>
+      ${taskProgressHtml(task)}
+      ${errorHtml}
+      ${actions ? `<div class="task-actions">${actions}</div>` : ''}
+    </article>`;
+  }
+  function normalizeTasksPayload(data) {
+    let list = [];
+    let counts = null;
+    if (Array.isArray(data)) list = data;
+    else if (data && typeof data === 'object') {
+      list = Array.isArray(data.tasks) ? data.tasks : Array.isArray(data.items) ? data.items : [];
+      counts = data.counts && typeof data.counts === 'object' ? data.counts : null;
+    }
+    list = list.filter((t) => t && typeof t === 'object').map((t) => Object.assign({}, t, {
+      id: t.id !== undefined && t.id !== null ? String(t.id) : ''
+    }));
+    return { tasks: list, counts };
+  }
+  function renderTasks(data, err) {
+    if (!document.getElementById('panel-tasks')) return;
+    const activeEl = $('#tasks-active-list');
+    const histEl = $('#tasks-history-list');
+    if (err) {
+      const unsupported = isUnsupportedError(err);
+      showPanelNotice('tasks-notice', unsupported ? `此版本后端未提供任务列表（${err.message || '请求失败'}）` : `读取任务列表失败：${err.message || '请求失败'}`, unsupported ? 'warn' : 'error');
+      if (!state.tasks) {
+        if (activeEl) activeEl.innerHTML = '<p class="empty">任务列表暂不可用。</p>';
+        if (histEl) histEl.innerHTML = '<p class="empty">任务列表暂不可用。</p>';
+        setText('tasks-summary', '—');
+        setText('tasks-updated-at', '—');
+        setText('tasks-active-count', '0');
+        setText('tasks-history-count', '0');
+      }
+      return;
+    }
+    showPanelNotice('tasks-notice', '');
+    const tasks = Array.isArray(data.tasks) ? data.tasks.filter((t) => t && typeof t === 'object') : [];
+    const counts = data.counts && typeof data.counts === 'object' ? data.counts : {};
+    const active = tasks.filter(isTaskActive).sort((a, b) => asNumber(b.createdAt, 0) - asNumber(a.createdAt, 0));
+    const history = tasks.filter((t) => !isTaskActive(t)).sort((a, b) => asNumber(b.createdAt, 0) - asNumber(a.createdAt, 0));
+    const activeCount = countNum(counts.active);
+    const historyCount = countNum(firstDefined(counts.terminal, counts.history, counts.done, counts.finished));
+    const totalCount = countNum(firstDefined(counts.total, counts.all));
+    const ac = activeCount !== null ? activeCount : active.length;
+    const hc = historyCount !== null ? historyCount : history.length;
+    const tc = totalCount !== null ? totalCount : tasks.length;
+    setText('tasks-summary', `进行中 ${ac} · 历史 ${hc} · 共 ${tc}`);
+    setText('tasks-updated-at', `刷新于 ${fmtClock(new Date().toISOString())}`);
+    setText('tasks-active-count', String(ac));
+    setText('tasks-history-count', String(hc));
+    if (activeEl) {
+      activeEl.innerHTML = active.length
+        ? active.map(taskItemHtml).join('')
+        : '<p class="muted small">当前没有进行中的任务。手机开始备份或后台执行清理时，任务会显示在这里。</p>';
+    }
+    if (histEl) {
+      histEl.innerHTML = history.length
+        ? history.map(taskItemHtml).join('')
+        : '<p class="muted small">暂无历史任务。已结束的备份、清理与还原任务会显示在这里。</p>';
+    }
+  }
+  function findTask(id) {
+    return (state.tasks || []).find((t) => String(t.id) === String(id));
+  }
+  function renderCurrentTasks() {
+    if (!document.getElementById('panel-tasks')) return;
+    if (state.tasks !== null) renderTasks({ tasks: state.tasks, counts: state.tasksCounts });
+    else if (state.tasksError) renderTasks(null, state.tasksError);
+  }
+  async function loadTasks(opts = {}) {
+    if (state.loading.tasks && !opts.force) return;
+    const epoch = state.tasksEpoch;
+    const reqId = ++state.tasksReqSeq;
+    state.loading.tasks = true;
+    try {
+      const data = await api('tasks');
+      if (epoch !== state.tasksEpoch || reqId !== state.tasksReqSeq) return;
+      const norm = normalizeTasksPayload(data);
+      state.tasks = norm.tasks;
+      state.tasksCounts = norm.counts;
+      state.tasksLoaded = true;
+      state.tasksError = null;
+      renderTasks(norm);
+      renderOverviewIfVisible();
+    } catch (err) {
+      if (err.status === 401) return;
+      if (epoch !== state.tasksEpoch || reqId !== state.tasksReqSeq) return;
+      state.tasksError = err;
+      if (!opts.silent || state.tasks === null) renderTasks(null, err);
+      else if (isUnsupportedError(err)) showPanelNotice('tasks-notice', `此版本后端未提供任务列表（${err.message}）`, 'warn');
+      renderOverviewIfVisible();
+    } finally {
+      if (reqId === state.tasksReqSeq) state.loading.tasks = false;
+      updateNavBadges();
+    }
+  }
+  async function taskActionRequest(id, action) {
+    const key = `${id}:${action}`;
+    if (!id || state.taskBusy[key]) return;
+    state.tasksEpoch++;
+    state.taskBusy[key] = true;
+    renderCurrentTasks();
+    try {
+      await api(`tasks/${encodeURIComponent(id)}/${action}`, { method: 'POST', body: {} });
+      toast(action === 'cancel' ? '已取消任务' : '已请求重试清理任务', 'ok');
+    } finally {
+      delete state.taskBusy[key];
+      await Promise.allSettled([
+        loadTasks({ silent: true, force: true }),
+        loadRecords(), loadTrash(), loadStorage()
+      ]);
+      renderCurrentTasks();
+    }
+  }
+  async function deleteTaskRecord(id) {
+    const key = `${id}:delete`;
+    if (!id || state.taskBusy[key]) return;
+    state.tasksEpoch++;
+    state.taskBusy[key] = true;
+    renderCurrentTasks();
+    try {
+      const data = await api(`tasks/${encodeURIComponent(id)}`, { method: 'DELETE', body: {} });
+      toast((data && data.message) ? String(data.message) : '已删除任务记录；备份文件保留', 'ok');
+    } finally {
+      delete state.taskBusy[key];
+      await Promise.allSettled([loadTasks({ silent: true, force: true })]);
+      renderCurrentTasks();
+    }
+  }
+
+  // ---------------------------------------------------------------- cloud devices
+  function cloudStateLabel(value) {
+    const raw = value === undefined || value === null ? '' : String(value).trim();
+    if (!raw) return '未知';
+    return CLOUD_STATE_LABELS[raw.toLowerCase()] || raw;
+  }
+  function cloudStateTone(value) {
+    const key = String(value === undefined || value === null ? '' : value).trim().toLowerCase();
+    if (key === 'online' || key === 'connected') return 'ok';
+    if (key === 'offline' || key === 'disconnected') return 'warn';
+    return '';
+  }
+  function normalizeCloudPayload(data) {
+    let raw = data;
+    if (raw && typeof raw === 'object' && !Array.isArray(raw) && raw.cloudDevices && typeof raw.cloudDevices === 'object' && !Array.isArray(raw.cloudDevices)) raw = raw.cloudDevices;
+    let devices = null;
+    let version;
+    let refreshedAt;
+    if (Array.isArray(raw)) {
+      devices = raw;
+    } else if (raw && typeof raw === 'object') {
+      const list = firstDefined(raw.devices, raw.items, raw.list, raw.cloudDevices);
+      if (Array.isArray(list)) devices = list;
+      version = raw.version;
+      refreshedAt = firstDefined(raw.refreshedAt, raw.fetchedAt, raw.updatedAt);
+    }
+    if (devices === null) return null;
+    const normalized = devices.filter((d) => d && typeof d === 'object').map((d) => ({
+      id: d.id !== undefined && d.id !== null ? String(d.id) : '',
+      name: d.name !== undefined && d.name !== null && String(d.name).trim() ? String(d.name) : '未命名设备',
+      state: d.state !== undefined && d.state !== null ? String(d.state) : '',
+      current: !!d.current
+    }));
+    return { version, refreshedAt, devices: normalized };
+  }
+  function applyCloudDevices(data) {
+    const norm = normalizeCloudPayload(data);
+    if (!norm) return false;
+    state.cloud = norm;
+    state.cloudLoaded = true;
+    state.cloudError = null;
+    state.cloudLoading = false;
+    renderCloudDevices();
+    return true;
+  }
+  function cloudRowHtml(d, cloud) {
+    const stateText = cloudStateLabel(d.state);
+    const tone = cloudStateTone(d.state);
+    let actionHtml;
+    if (d.current) {
+      // Current-device rows never render a delete control.
+      actionHtml = '<span class="cloud-protected">本机设备受保护，不可注销</span>';
+    } else {
+      const versionMissing = cloud.version === undefined || cloud.version === null || cloud.version === '';
+      const disabled = state.cloudLoading || versionMissing || !d.id;
+      const why = state.cloudLoading ? '正在刷新云端目录，请稍候' : versionMissing ? '缺少目录版本，请刷新后重试' : '注销此云端设备记录（不会删除 NAS 备份文件）';
+      actionHtml = `<button class="btn tiny danger-ghost" type="button" data-action="cloud-delete" data-id="${esc(d.id)}" data-name="${esc(d.name)}" title="${esc(why)}"${disabled ? ' disabled' : ''}>注销云端设备</button>`;
+    }
+    return `<div class="cloud-row${d.current ? ' is-current' : ''}" data-device-id="${esc(d.id)}" data-current="${d.current ? 'true' : 'false'}">
+      <div class="cloud-main">
+        <div class="cloud-name">${esc(d.name)}${d.current ? '<span class="badge accent">本机</span>' : ''}</div>
+        <div class="cloud-meta-line">
+          <span class="mono">设备 ID：${esc(d.id || '—')}</span>
+          <span>云端状态：<span class="${badgeClass(tone)}">${esc(stateText)}</span></span>
+        </div>
+      </div>
+      <div class="cloud-actions">${actionHtml}</div>
+    </div>`;
+  }
+  function renderCloudDevices() {
+    const listEl = $('#cloud-list');
+    if (!listEl) return;
+    const refreshBtn = $('#btn-refresh-cloud');
+    if (refreshBtn) {
+      refreshBtn.disabled = !!state.cloudLoading;
+      refreshBtn.textContent = state.cloudLoading ? '读取中…' : '刷新';
+    }
+    const metaEl = $('#cloud-meta');
+    if (metaEl) {
+      if (state.cloud) {
+        const v = state.cloud.version;
+        const vText = v !== undefined && v !== null && String(v) !== '' ? String(v) : '';
+        const vShort = vText ? `${vText.slice(0, 12)}${vText.length > 12 ? '…' : ''}` : '—';
+        metaEl.textContent = `目录版本 ${vShort}${state.cloud.refreshedAt !== undefined && state.cloud.refreshedAt !== null && state.cloud.refreshedAt !== '' ? ` · 更新于 ${fmtTime(state.cloud.refreshedAt)}` : ''}${state.cloudLoading ? ' · 正在刷新…' : ''}`;
+        metaEl.title = vText;
+      } else {
+        metaEl.textContent = state.cloudLoading ? '正在读取云端目录…' : '—';
+        metaEl.title = '';
+      }
+    }
+    if (state.cloudLoading && !state.cloud) {
+      listEl.innerHTML = '<div class="cloud-loading"><span class="spinner" aria-hidden="true"></span><span>正在读取小米云端设备目录…读取可能需要数秒，请稍候。</span></div>';
+      return;
+    }
+    const cloud = state.cloud;
+    if (!cloud) {
+      if (state.cloudError) {
+        listEl.innerHTML = '<p class="empty"><strong>云端设备目录暂不可用</strong>请查看上方提示，确认登录状态后点击「刷新」重试。</p>';
+      } else {
+        listEl.innerHTML = '<div class="cloud-loading"><span class="spinner" aria-hidden="true"></span><span>正在读取小米云端设备目录…</span></div>';
+      }
+      return;
+    }
+    const devices = cloud.devices || [];
+    if (!devices.length) {
+      listEl.innerHTML = '<p class="empty"><strong>没有找到云端设备记录</strong>请确认当前小米账号已登录并已开启云端设备互联，然后点击「刷新」。</p>';
+      return;
+    }
+    listEl.innerHTML = `<div class="cloud-list">${devices.map((d) => cloudRowHtml(d, cloud)).join('')}</div>`;
+  }
+  function showCloudError(err) {
+    const msg = (err && err.message) || '请求失败';
+    const code = (err && err.code) || '';
+    if (code === 'login_required' || /login_required/i.test(msg)) {
+      showPanelNotice('cloud-notice', `需要登录小米账号（login_required）：${msg}。请先到「小米登录」完成扫码授权，再返回本页点击「刷新」。`, 'warn');
+    } else if (isUnsupportedError(err)) {
+      showPanelNotice('cloud-notice', `此版本后端未提供云设备管理（${msg}）`, 'warn');
+    } else {
+      // Includes directory_changed / device_not_removable / timeout /
+      // deletion_unconfirmed / cloud_failed etc. A delete that timed out may
+      // still have executed remotely, so the UI never blind-retries it.
+      showPanelNotice('cloud-notice', `云端设备操作失败：${msg}。请先点击「刷新」重新读取云端目录，确认该设备是否仍在列表中，再决定是否重试；不要直接重复注销。`, 'error');
+    }
+  }
+  async function loadCloudDevices(opts = {}) {
+    if (state.cloudLoading) return false;
+    state.cloudLoading = true;
+    state.cloudError = null;
+    showPanelNotice('cloud-notice', '');
+    renderCloudDevices();
+    let ok = false;
+    try {
+      const data = await api('cloud-devices');
+      const applied = applyCloudDevices(data);
+      if (!applied) throw new Error('云端设备目录响应格式异常');
+      showPanelNotice('cloud-notice', '');
+      ok = true;
+    } catch (err) {
+      if (err.status === 401) return false;
+      state.cloudError = err;
+      showCloudError(err);
+      if (!opts.silent) toast(`读取云端设备失败：${err.message || '请求失败'}`, 'error');
+    } finally {
+      state.cloudLoading = false;
+      renderCloudDevices();
+    }
+    return ok;
+  }
+  async function deleteCloudDevice(id, version) {
+    // confirmed is sent as the literal boolean true, as required by the
+    // backend; only non-current rows reach this function.
+    const body = { id: id, version: version, confirmed: true };
+    try {
+      const data = await api('cloud-devices/delete', { method: 'POST', body });
+      const applied = data ? applyCloudDevices(data) : false;
+      if (!applied) {
+        // Tolerate an acknowledgement-only response by updating locally and
+        // then re-reading the authoritative list.
+        if (state.cloud) {
+          state.cloud = { version: state.cloud.version, refreshedAt: state.cloud.refreshedAt, devices: (state.cloud.devices || []).filter((d) => d.id !== id) };
+          state.cloudLoaded = true;
+          renderCloudDevices();
+        }
+        await loadCloudDevices({ silent: true });
+      }
+      showPanelNotice('cloud-notice', '');
+      toast('云端设备已注销，请在手机上刷新云端设备列表', 'ok');
+    } catch (err) {
+      state.cloudError = err;
+      showCloudError(err);
+      throw err;
+    }
+  }
+
+  // ---------------------------------------------------------------- cross-device restore
+  function restoreShareStateLabel(value) {
+    const st = String(value === undefined || value === null ? '' : value);
+    if (RESTORE_STATE_LABELS[st]) return RESTORE_STATE_LABELS[st];
+    return TASK_STATE_LABELS[st] || st || '未知状态';
+  }
+  function restoreStateTone(value) {
+    const st = String(value === undefined || value === null ? '' : value);
+    if (st === 'waiting_phone' || st === 'ready' || st === 'active' || st === 'completed') return 'ok';
+    if (st === 'staging' || st === 'preparing' || st === 'stopping' || st === 'paused') return 'warn';
+    if (st === 'failed') return 'bad';
+    return '';
+  }
+  function normalizeRestorePayload(data) {
+    const raw = data && typeof data === 'object' && !Array.isArray(data) ? data : {};
+    let active = null;
+    const activeRaw = raw.active !== undefined ? raw.active : raw.current;
+    if (activeRaw && typeof activeRaw === 'object' && !Array.isArray(activeRaw)) {
+      active = {
+        taskId: activeRaw.taskId || activeRaw.id || '',
+        sourceDeviceId: activeRaw.sourceDeviceId !== undefined && activeRaw.sourceDeviceId !== null ? String(activeRaw.sourceDeviceId) : (activeRaw.deviceId !== undefined && activeRaw.deviceId !== null ? String(activeRaw.deviceId) : ''),
+        sourceDeviceName: activeRaw.sourceDeviceName || activeRaw.deviceName || activeRaw.name || '',
+        state: activeRaw.state || activeRaw.shareState || '',
+        createdAt: activeRaw.createdAt,
+        updatedAt: activeRaw.updatedAt,
+        stagedRecords: asNumberOrNull(firstDefined(activeRaw.stagedRecords, activeRaw.staged)),
+        totalRecords: asNumberOrNull(firstDefined(activeRaw.totalRecords, activeRaw.records, activeRaw.eligibleRecords)),
+        stagedBytes: asNumberOrNull(firstDefined(activeRaw.stagedBytes, activeRaw.bytes)),
+        totalBytes: asNumberOrNull(firstDefined(activeRaw.totalBytes, activeRaw.eligibleBytes)),
+        raw: activeRaw
+      };
+    }
+    const sourcesRaw = firstDefined(raw.sources, raw.devices, raw.eligibleSources);
+    const sources = (Array.isArray(sourcesRaw) ? sourcesRaw : []).filter((s) => s && typeof s === 'object').map((s) => ({
+      deviceId: s.deviceId !== undefined && s.deviceId !== null ? String(s.deviceId) : (s.id !== undefined && s.id !== null ? String(s.id) : ''),
+      deviceName: s.deviceName || s.name || s.model || '',
+      eligibleRecords: asNumber(firstDefined(s.eligibleRecords, s.eligibleCount, s.records), 0),
+      eligibleBytes: asNumber(firstDefined(s.eligibleBytes, s.bytes, s.sizeBytes), 0),
+      recordCount: s.recordCount !== undefined && s.recordCount !== null ? asNumber(s.recordCount, 0) : null,
+      totalRecords: s.totalRecords !== undefined && s.totalRecords !== null ? asNumber(s.totalRecords, 0) : null,
+      eligible: s.eligible !== undefined ? !!s.eligible : null,
+      active: !!s.active,
+      raw: s
+    }));
+    const historyRaw = firstDefined(raw.history, raw.historyTasks, raw.tasks);
+    const history = (Array.isArray(historyRaw) ? historyRaw : []).filter((t) => t && typeof t === 'object');
+    return { active, sources, history, raw };
+  }
+  function restoreSourceEligible(s) {
+    return !!s && s.eligible !== false && asNumber(s.eligibleRecords, 0) > 0;
+  }
+  function applyRestorePayload(data) {
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return false;
+    const norm = normalizeRestorePayload(data);
+    state.restore = norm;
+    state.restoreLoaded = true;
+    state.restoreError = null;
+    state.restoreUnavailable = false;
+    state.restoreEpoch++;
+    return true;
+  }
+  function restoreStageProgress(active) {
+    const stagedRecords = asNumberOrNull(active.stagedRecords);
+    const totalRecords = asNumberOrNull(active.totalRecords);
+    const stagedBytes = asNumberOrNull(active.stagedBytes);
+    const totalBytes = asNumberOrNull(active.totalBytes);
+    let pct = null;
+    const textParts = [];
+    if (totalRecords !== null && totalRecords > 0 && stagedRecords !== null) {
+      pct = Math.max(0, Math.min(100, (stagedRecords / totalRecords) * 100));
+      textParts.push(`已准备 ${stagedRecords} / ${totalRecords} 条记录`);
+    } else if (totalBytes !== null && totalBytes > 0 && stagedBytes !== null) {
+      pct = Math.max(0, Math.min(100, (stagedBytes / totalBytes) * 100));
+    }
+    if (totalBytes !== null && totalBytes > 0 && stagedBytes !== null) textParts.push(`${fmtBytes(stagedBytes)} / ${fmtBytes(totalBytes)}`);
+    return { pct, text: textParts.join(' · ') };
+  }
+  function restoreActiveHtml(restore) {
+    const active = restore.active;
+    if (!active) return '<p class="muted small">当前没有进行中的只读共享。选择下方一台来源手机，点击「开启只读共享」即可开始。</p>';
+    const st = String(active.state || '');
+    const label = restoreShareStateLabel(st);
+    const tone = restoreStateTone(st);
+    const srcName = active.sourceDeviceName || active.sourceDeviceId || '来源手机';
+    const staging = st === 'staging' || st === 'preparing' || st === 'stopping';
+    const parts = [];
+    parts.push(`<div class="restore-active-box${staging ? ' is-staging' : ''}">`);
+    parts.push(`<div class="restore-active-head"><h4>来源：${esc(srcName)}</h4><span class="${badgeClass(tone)}">${esc(label)}</span>${active.taskId ? `<span class="muted small mono">任务 ${esc(active.taskId)}</span>` : ''}</div>`);
+    parts.push('<div class="restore-active-meta">');
+    parts.push(`<span>来源设备 ID：<span class="mono">${esc(active.sourceDeviceId || '—')}</span></span>`);
+    parts.push(`<span>开启时间：${esc(fmtTime(active.createdAt))}</span>`);
+    if (active.updatedAt !== undefined && active.updatedAt !== null && active.updatedAt !== '') parts.push(`<span>最近更新：${esc(fmtTime(active.updatedAt))}</span>`);
+    parts.push('</div>');
+    if (staging) {
+      const prog = restoreStageProgress(active);
+      if (prog.pct !== null) parts.push(`<div class="task-progress-row restore-active-progress"><progress class="task-progress" max="100" value="${esc(Math.round(prog.pct))}" aria-label="只读共享准备进度"></progress><span class="task-progress-text">${esc(prog.text)}</span></div>`);
+      else if (prog.text) parts.push(`<p class="restore-active-note">${esc(prog.text)}</p>`);
+      parts.push('<p class="restore-active-note">正在准备只读共享，请稍候；准备完成后本页与目标手机即可看到共享备份。请保持 NAS 在线。</p>');
+    } else if (st === 'failed') {
+      if (active.raw && active.raw.error) parts.push(`<p class="restore-active-note">错误：${esc(active.raw.error)}</p>`);
+      parts.push('<p class="restore-active-note">只读共享未成功开启。可点击「结束共享」清理该记录后重试，或查看「任务」中的错误信息。</p>');
+    } else {
+      parts.push(`<p class="restore-active-note">共享已开启：请在目标手机上打开「智能存储恢复」或「备份恢复」，选择本 NAS（本机存储），然后选择「${esc(srcName)}」的共享备份进行还原。请保持 NAS 在线，等手机完成还原后再点击「结束共享」。</p>`);
+    }
+    const busy = state.restoreBusy === 'finish';
+    const anyBusy = !!state.restoreBusy;
+    parts.push(`<div class="restore-active-actions"><button class="btn primary" type="button" data-action="restore-finish" id="btn-restore-finish"${anyBusy ? ' disabled' : ''}>${busy ? '正在结束…' : '结束共享'}</button><span class="muted small">${staging ? '准备阶段也可以结束共享以取消本次开启。' : '手机完成后请及时结束共享。'}</span></div>`);
+    parts.push('</div>');
+    return parts.join('');
+  }
+  function restoreSourceHtml(s, restore) {
+    const id = s.deviceId || '';
+    const shareOn = !!restore.active;
+    const activeSrc = shareOn ? String(restore.active.sourceDeviceId || '') : '';
+    const isActiveSource = shareOn ? activeSrc === String(id) : !!s.active;
+    const eligible = restoreSourceEligible(s);
+    const initialLoading = state.restoreLoading && !state.restore;
+    const busy = !!state.restoreBusy;
+    const startingThis = state.restoreBusy === `start:${id}`;
+    let disabled = busy || initialLoading || !eligible || shareOn || !!s.active || !id;
+    let label = '开启只读共享';
+    let title = '为这台来源手机开启只读共享';
+    if (startingThis) { label = '正在准备…'; title = '正在准备只读共享'; }
+    else if (isActiveSource) { label = '共享中'; title = '这台来源手机正在共享中，请先结束当前共享'; }
+    else if (!eligible) { label = '暂无可用备份'; title = '该来源没有已校验的完整备份，暂不能开启只读共享'; }
+    else if (shareOn) { title = '请先结束当前只读共享，再切换到其他来源手机'; }
+    const metaParts = [];
+    metaParts.push(`<span>可用已校验备份 <strong>${esc(asNumber(s.eligibleRecords, 0))}</strong> 条</span>`);
+    metaParts.push(`<span>可共享大小 <strong>${esc(fmtBytes(s.eligibleBytes))}</strong></span>`);
+    if (s.recordCount !== null && s.recordCount !== undefined && asNumber(s.recordCount, 0) > asNumber(s.eligibleRecords, 0)) {
+      metaParts.push(`<span>共 ${esc(s.recordCount)} 条记录</span>`);
+    }
+    if (!eligible) metaParts.push('<span>暂无已校验的完整备份</span>');
+    const badges = [];
+    if (isActiveSource) badges.push('<span class="badge accent">共享中</span>');
+    if (eligible) badges.push('<span class="badge ok">可共享</span>');
+    else badges.push('<span class="badge">无可用备份</span>');
+    const primary = eligible && !shareOn && !busy && !initialLoading ? ' primary' : '';
+    return `<div class="restore-source${isActiveSource ? ' is-active' : ''}" data-source-device-id="${esc(id)}" data-eligible="${eligible ? 'true' : 'false'}">
+      <div class="restore-source-main">
+        <div class="restore-source-name"><span>${esc(s.deviceName || s.deviceId || '未命名设备')}</span>${badges.join('')}</div>
+        <div class="restore-source-meta"><span class="mono">设备 ID：${esc(id || '—')}</span>${metaParts.join('')}</div>
+      </div>
+      <div class="restore-source-actions">
+        <button class="btn small${primary}" type="button" data-action="restore-start" data-id="${esc(id)}" title="${esc(title)}"${disabled ? ' disabled' : ''}>${esc(label)}</button>
+      </div>
+    </div>`;
+  }
+  function restoreHistoryHtml(history) {
+    if (!history.length) return '<p class="muted small">暂无共享记录。开启只读共享后，进行中与已结束的共享任务会显示在这里。</p>';
+    return `<div class="restore-history-list">${history.slice(0, 10).map((t) => {
+      const st = String(t.state || '');
+      const tone = restoreStateTone(st);
+      const src = t.sourceDeviceName || t.deviceName || t.sourceDeviceId || t.deviceId || '';
+      const title = t.title || (src ? `${src} 的备份` : '跨设备还原');
+      const created = fmtTime(t.createdAt);
+      const updated = t.updatedAt !== undefined && t.updatedAt !== null && t.updatedAt !== '' ? fmtTime(t.updatedAt) : '';
+      const err = t.error ? `<div class="restore-history-error">错误：${esc(t.error)}</div>` : '';
+      return `<div class="restore-history-item" data-task-id="${esc(t.id || '')}" data-state="${esc(st)}">
+        <div class="restore-history-main"><span class="restore-history-title">${esc(title)}</span><span class="kind-badge">跨设备还原</span><span class="${badgeClass(tone)}">${esc(restoreShareStateLabel(st))}</span></div>
+        <div class="restore-history-meta"><span>创建于 ${esc(created)}</span>${updated ? `<span>更新于 ${esc(updated)}</span>` : ''}${src ? `<span>来源：${esc(src)}</span>` : ''}</div>
+        ${err}
+      </div>`;
+    }).join('')}</div>`;
+  }
+  function renderRestoreShares() {
+    if (!document.getElementById('panel-restore')) return;
+    const restore = state.restore || null;
+    const badge = $('#restore-active-badge');
+    const activeEl = $('#restore-active');
+    const sourcesEl = $('#restore-sources');
+    const sourcesMeta = $('#restore-sources-meta');
+    const historyEl = $('#restore-history');
+    if (!restore) {
+      if (badge) { badge.textContent = state.restoreLoading ? '读取中…' : '—'; badge.className = 'badge'; }
+      if (activeEl) {
+        if (state.restoreLoading) activeEl.innerHTML = '<div class="cloud-loading"><span class="spinner" aria-hidden="true"></span><span>正在读取共享状态…</span></div>';
+        else if (state.restoreError) activeEl.innerHTML = '<p class="muted small">共享状态暂不可用，请查看上方提示或点击「刷新」。</p>';
+        else activeEl.innerHTML = '<p class="muted small">尚未读取共享状态。</p>';
+      }
+      if (sourcesMeta) sourcesMeta.textContent = state.restoreLoading ? '读取中…' : '—';
+      if (sourcesEl) {
+        if (state.restoreLoading) sourcesEl.innerHTML = '<div class="cloud-loading"><span class="spinner" aria-hidden="true"></span><span>正在读取可共享的来源手机…</span></div>';
+        else if (state.restoreError) sourcesEl.innerHTML = '<p class="muted small">可共享来源暂不可用，请查看上方提示或点击「刷新」。</p>';
+        else sourcesEl.innerHTML = '<p class="muted small">尚未读取来源列表。</p>';
+      }
+      if (historyEl) historyEl.innerHTML = '<p class="muted small">读取共享状态后将在此显示共享历史。</p>';
+      return;
+    }
+    const active = restore.active;
+    if (badge) {
+      if (active) { badge.textContent = restoreShareStateLabel(active.state); badge.className = badgeClass(restoreStateTone(active.state)); }
+      else { badge.textContent = '未开启'; badge.className = 'badge'; }
+    }
+    if (activeEl) activeEl.innerHTML = restoreActiveHtml(restore);
+    const sources = restore.sources || [];
+    const eligibleCount = sources.filter(restoreSourceEligible).length;
+    if (sourcesMeta) sourcesMeta.textContent = `${eligibleCount} 台可共享 / 共 ${sources.length} 台来源手机${state.restoreLoading ? ' · 刷新中…' : ''}`;
+    if (sourcesEl) {
+      if (!sources.length) {
+        sourcesEl.innerHTML = '<p class="empty">没有找到可用于跨设备还原的来源手机。<br>请确认来源手机已经完成备份并通过完整性校验。</p>';
+      } else {
+        sourcesEl.innerHTML = sources.map((s) => restoreSourceHtml(s, restore)).join('');
+      }
+    }
+    if (historyEl) historyEl.innerHTML = restoreHistoryHtml(restore.history || []);
+  }
+  async function loadRestoreShares(opts = {}) {
+    if (state.loading.restore && !opts.force) return;
+    const epoch = state.restoreEpoch;
+    const reqId = ++state.restoreReqSeq;
+    state.loading.restore = true;
+    if (!opts.silent) renderRestoreShares();
+    try {
+      const data = await api('restore-shares');
+      if (epoch !== state.restoreEpoch || reqId !== state.restoreReqSeq) return;
+      const ok = applyRestorePayload(data);
+      if (!ok) throw new Error('跨设备还原响应格式异常');
+      if (!opts.silent) showPanelNotice('restore-notice', '');
+      state.restoreError = null;
+    } catch (err) {
+      if (err.status === 401) return;
+      if (epoch !== state.restoreEpoch || reqId !== state.restoreReqSeq) return;
+      state.restoreError = err;
+      const unsupported = isUnsupportedError(err);
+      if (unsupported) state.restoreUnavailable = true;
+      if (!opts.silent || !state.restore) {
+        if (unsupported) showPanelNotice('restore-notice', `此版本后端未提供跨设备还原（${err.message || '请求失败'}）`, 'warn');
+        else showPanelNotice('restore-notice', `读取跨设备还原状态失败：${err.message || '请求失败'}`, 'error');
+      } else if (unsupported) {
+        showPanelNotice('restore-notice', `此版本后端未提供跨设备还原（${err.message || '请求失败'}）`, 'warn');
+      }
+    } finally {
+      if (reqId === state.restoreReqSeq) {
+        state.loading.restore = false;
+        renderRestoreShares();
+      }
+    }
+  }
+  async function startRestoreShare(source) {
+    const id = source && source.deviceId ? String(source.deviceId) : '';
+    if (!id || state.restoreBusy) return false;
+    state.restoreEpoch++;
+    state.restoreBusy = `start:${id}`;
+    state.restoreError = null;
+    renderRestoreShares();
+    try {
+      const data = await api('restore-shares', { method: 'POST', body: { sourceDeviceId: id } });
+      const hasView = data && typeof data === 'object' && !Array.isArray(data) && (data.active !== undefined || Array.isArray(data.sources));
+      if (hasView) {
+        applyRestorePayload(data);
+        showPanelNotice('restore-notice', '');
+        toast(`已开启只读共享：请在目标手机上打开「智能存储恢复」或「备份恢复」，选择本 NAS 并选择「${source.deviceName || source.deviceId || id}」的共享备份。`, 'ok');
+      } else {
+        state.restoreBusy = '';
+        await loadRestoreShares({ force: true, silent: true });
+        showPanelNotice('restore-notice', '');
+        toast('已请求开启只读共享，正在刷新状态…', 'ok');
+      }
+      loadTasks({ silent: true, force: true });
+      return true;
+    } catch (err) {
+      if (err.status !== 401) {
+        state.restoreError = err;
+        const code = err.code || '';
+        let prefix = '开启只读共享失败：';
+        if (code === 'restore_share_active') prefix = '已有一台手机正在共享：';
+        else if (code === 'source_not_eligible') prefix = '该来源暂无已校验的完整备份：';
+        else if (code === 'source_not_found') prefix = '未找到来源手机的备份：';
+        else if (code === 'storage_not_ready') prefix = '备份目录尚未就绪：';
+        showPanelNotice('restore-notice', `${prefix}${err.message || '请求失败'}`, isUnsupportedError(err) ? 'warn' : 'error');
+        toast(`${prefix}${err.message || '请求失败'}`, 'error');
+        // Pull fresh state so a conflicting active share or changed eligibility is visible.
+        state.restoreBusy = '';
+        await loadRestoreShares({ force: true, silent: true });
+      }
+      return false;
+    } finally {
+      state.restoreBusy = '';
+      renderRestoreShares();
+    }
+  }
+  async function finishRestoreShare(source) {
+    const id = source !== undefined && source !== null ? String(source) : '';
+    if (!id || state.restoreBusy) return false;
+    state.restoreEpoch++;
+    state.restoreBusy = 'finish';
+    state.restoreError = null;
+    renderRestoreShares();
+    try {
+      const data = await api(`restore-shares/${encodeURIComponent(id)}`, { method: 'DELETE', body: {} });
+      const hasView = data && typeof data === 'object' && !Array.isArray(data) && (data.active !== undefined || Array.isArray(data.sources));
+      if (hasView) applyRestorePayload(data);
+      showPanelNotice('restore-notice', '');
+      toast('已结束只读共享，目标手机将无法继续读取该来源共享的备份。', 'ok');
+      if (!hasView) {
+        state.restoreBusy = '';
+        await loadRestoreShares({ force: true, silent: true });
+      }
+      loadTasks({ silent: true, force: true });
+      return true;
+    } catch (err) {
+      if (err.status !== 401) {
+        state.restoreError = err;
+        showPanelNotice('restore-notice', `结束只读共享失败：${err.message || '请求失败'}`, isUnsupportedError(err) ? 'warn' : 'error');
+      }
+      throw err;
+    } finally {
+      state.restoreBusy = '';
+      renderRestoreShares();
+    }
+  }
+
+  // ---------------------------------------------------------------- preferences, web service & backup locations
+  function updateNavBadges() {
+    const taskBadge = $('#nav-task-badge');
+    if (taskBadge) {
+      const tasks = Array.isArray(state.tasks) ? state.tasks : [];
+      const active = tasks.filter(isTaskActive).length;
+      taskBadge.hidden = active <= 0;
+      taskBadge.textContent = String(active);
+    }
+    const trashBadge = $('#nav-trash-badge');
+    if (trashBadge) {
+      const n = state.trash && Array.isArray(state.trash.entries) ? state.trash.entries.length : 0;
+      trashBadge.hidden = n <= 0;
+      trashBadge.textContent = String(n);
+    }
+  }
+
+  function normalizeWebService(raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    const enabled = raw.enabled === true;
+    const listening = typeof raw.listening === 'boolean' ? raw.listening : (typeof raw.running === 'boolean' ? raw.running : enabled);
+    const error = raw.error ? String(raw.error) : '';
+    const url = typeof raw.url === 'string' && raw.url.trim() ? raw.url.trim() : DEFAULT_WEB_URL;
+    return { enabled, listening: enabled && listening && !error, url, error };
+  }
+
+  function normalizePreferences(data) {
+    let p = data;
+    if (p && typeof p === 'object' && p.preferences && typeof p.preferences === 'object') p = p.preferences;
+    if (!p || typeof p !== 'object' || Array.isArray(p)) return null;
+    const str = (v) => (typeof v === 'string' ? v : '');
+    const computerName = str(p.computerName);
+    const defaultDisplayName = str(p.defaultDisplayName) || computerName;
+    return {
+      displayName: str(p.displayName) || defaultDisplayName,
+      defaultDisplayName,
+      computerName: computerName || defaultDisplayName,
+      backupRoot: str(p.backupRoot),
+      backupRootCurrent: str(p.backupRootCurrent),
+      defaultBackupRoot: str(p.defaultBackupRoot),
+      customBackupRoot: p.customBackupRoot === true,
+      webService: normalizeWebService(p.webService),
+      desktop: p.desktop === true,
+      restartRequired: p.restartRequired === true,
+      backupRootWarning: str(p.backupRootWarning)
+    };
+  }
+
+  function applyPreferences(data) {
+    const p = normalizePreferences(data);
+    if (!p) return false;
+    state.prefs = p;
+    state.prefsLoaded = true;
+    state.prefsUnsupported = false;
+    state.prefsError = null;
+    if (p.webService && !state.webBusy) state.webService = p.webService;
+    updateDeviceNameUi();
+    updateWebServiceUi();
+    updateLocationsControls();
+    renderOverviewIfVisible();
+    return true;
+  }
+
+  async function loadPreferences(opts = {}) {
+    if (state.prefsLoading && !opts.force) return false;
+    state.prefsLoading = true;
+    updateDeviceNameUi();
+    updateWebServiceUi();
+    try {
+      const data = await api('preferences');
+      if (!applyPreferences(data)) throw new Error('响应格式异常');
+      if (!opts.silent) showPanelNotice('settings-notice', '');
+      return true;
+    } catch (err) {
+      if (err.status === 401) return false;
+      state.prefsError = err;
+      if (isUnsupportedError(err)) {
+        state.prefsUnsupported = true;
+        if (state.tab === 'settings') {
+          showPanelNotice('settings-notice', `此版本后端未提供设备名称与 Web 服务设置（${err.message || '请求失败'}）。桌面版与备份管理功能不受影响。`, 'warn');
+        }
+      } else if (!opts.silent || state.tab === 'settings') {
+        showPanelNotice('settings-notice', `读取设备与 Web 服务设置失败：${err.message || '请求失败'}`, 'error');
+        if (!opts.silent) toast(`读取设备设置失败：${err.message || '请求失败'}`, 'error');
+      }
+      updateDeviceNameUi();
+      updateWebServiceUi();
+      return false;
+    } finally {
+      state.prefsLoading = false;
+      updateDeviceNameUi();
+      updateWebServiceUi();
+      updateLocationsControls();
+    }
+  }
+
+  function updateDeviceNameUi() {
+    const input = $('#device-name-input');
+    const prefs = state.prefs;
+    const defaultName = prefs ? (prefs.defaultDisplayName || prefs.computerName || '') : '';
+    const display = prefs ? (prefs.displayName || defaultName) : '';
+    if (input) {
+      if (!state.deviceNameDirty) input.value = display;
+      input.disabled = !!state.prefsUnsupported || !prefs || state.deviceNameBusy;
+      if (!state.deviceNameDirty) input.placeholder = defaultName ? `例如 ${defaultName}` : '例如 书房备份主机';
+    }
+    const len = input ? Array.from(String(input.value || '')).length : 0;
+    setText('device-name-count', `${len}/32`);
+    setText('device-hostname', prefs ? (prefs.computerName || defaultName || '—') : (state.prefsUnsupported ? '—' : '读取中…'));
+    const badge = $('#device-name-mode-badge');
+    if (badge) {
+      if (state.prefsUnsupported) { badge.className = 'badge'; badge.textContent = '不可用'; }
+      else if (!prefs) { badge.className = 'badge'; badge.textContent = '读取中…'; }
+      else if (defaultName && display === defaultName) { badge.className = 'badge'; badge.textContent = '使用主机名'; }
+      else { badge.className = 'badge accent'; badge.textContent = '自定义名称'; }
+    }
+    const saveBtn = $('#btn-save-device-name');
+    const resetBtn = $('#btn-reset-device-name');
+    const locked = !!state.prefsUnsupported || !prefs || state.deviceNameBusy;
+    if (saveBtn) saveBtn.disabled = locked;
+    if (resetBtn) resetBtn.disabled = locked;
+    setText('device-name-state', state.deviceNameBusy ? '正在保存…'
+      : state.prefsUnsupported ? '当前后端不支持'
+      : state.deviceNameDirty ? '有未保存的更改'
+      : prefs ? '已同步' : '—');
+  }
+
+  function updateWebServiceUi() {
+    const prefs = state.prefs;
+    const ws = state.webService || (prefs && prefs.webService) || null;
+    const toggle = $('#web-service-toggle');
+    const badge = $('#web-service-badge');
+    const label = $('#web-service-toggle-label');
+    const statusEl = $('#web-service-status');
+    const errEl = $('#web-service-error');
+    const unsupported = !!state.prefsUnsupported;
+    const nonDesktop = !!(prefs && prefs.desktop === false);
+    let tone = 'idle', badgeText = '—', labelText = '—', statusText = '—';
+    if (unsupported) {
+      badgeText = '不可用'; labelText = '不可用';
+      statusText = '此版本后端未提供 Web 服务设置';
+    } else if (!ws) {
+      badgeText = state.prefsLoading ? '读取中…' : '—';
+      labelText = state.prefsLoading ? '读取中…' : '—';
+      statusText = state.prefsLoading ? '正在读取服务状态…' : '尚未读取服务状态';
+    } else if (ws.listening) {
+      tone = 'ok'; badgeText = '运行中'; labelText = '已开启';
+      statusText = `正在监听 · ${ws.url}`;
+    } else if (ws.error) {
+      tone = 'bad'; badgeText = '启动失败'; labelText = '启动失败';
+      statusText = `启动失败：${ws.error}`;
+    } else {
+      tone = 'idle'; badgeText = '已关闭'; labelText = '已关闭';
+      statusText = '已关闭 · 默认不监听任何端口';
+    }
+    if (badge) { badge.className = badgeClass(tone); badge.textContent = badgeText; }
+    if (label) label.textContent = labelText;
+    if (statusEl) statusEl.textContent = statusText + (nonDesktop ? '（非桌面模式，不可切换）' : '');
+    if (errEl) {
+      if (ws && ws.error) { errEl.hidden = false; errEl.textContent = `Web 服务错误：${ws.error}`; }
+      else if (tone === 'bad' && !ws) { errEl.hidden = false; errEl.textContent = 'Web 服务启动失败，请查看上方状态。'; }
+      else { errEl.hidden = true; errEl.textContent = ''; }
+    }
+    const urlInput = $('#web-url');
+    if (urlInput) urlInput.value = (ws && ws.url) || DEFAULT_WEB_URL;
+    const canOpen = !!(ws && ws.listening && ws.url);
+    const copyBtn = $('#btn-copy-web-url');
+    const openBtn = $('#btn-open-web-url');
+    if (copyBtn) copyBtn.disabled = !canOpen;
+    if (openBtn) openBtn.disabled = !canOpen;
+    if (toggle) {
+      const actual = !!(ws && (ws.enabled || ws.listening) && !ws.error);
+      toggle.checked = state.webBusy ? !!state.webPendingEnabled : actual;
+      toggle.disabled = unsupported || state.webBusy || !ws || nonDesktop;
+      toggle.setAttribute('aria-checked', toggle.checked ? 'true' : 'false');
+    }
+    // Topbar status pill: only meaningful once preferences or a web response is known.
+    if (unsupported) setPill('pill-webservice', 'idle', 'Web 服务：不可用');
+    else if (ws) setPill('pill-webservice', ws.listening ? 'ok' : ws.error ? 'bad' : 'idle', `Web 服务：${ws.listening ? '运行中' : ws.error ? '启动失败' : '已关闭'}`);
+    else if (state.prefsLoading) setPill('pill-webservice', 'idle', 'Web 服务：读取中…');
+    else setPill('pill-webservice', 'idle', 'Web 服务：—');
+    renderOverviewIfVisible();
+  }
+
+  async function saveDeviceName(reset) {
+    if (state.deviceNameBusy) return;
+    const prefs = state.prefs;
+    if (!prefs || state.prefsUnsupported) { toast('当前后端不支持修改设备名称', 'error'); return; }
+    const input = $('#device-name-input');
+    const defaultName = prefs.defaultDisplayName || prefs.computerName || '';
+    const name = reset ? defaultName : (input ? String(input.value || '').trim() : '');
+    if (reset && !name) { toast('无法获取本机主机名，请手动输入设备名称', 'error'); return; }
+    if (!reset) {
+      if (!name) { toast('设备名称不能为空，请输入 1–32 个字符的名称', 'error'); if (input) input.focus(); return; }
+      if (Array.from(name).length > 32) { toast('设备名称不能超过 32 个字符', 'error'); if (input) input.focus(); return; }
+      if (/[\u0000-\u001f\u007f]/.test(name)) { toast('设备名称不能包含控制字符', 'error'); if (input) input.focus(); return; }
+    }
+    if (name === (prefs.displayName || '')) {
+      state.deviceNameDirty = false; updateDeviceNameUi();
+      toast(reset ? '设备名称已经与主机名一致' : '设备名称与当前设置相同', 'info');
+      return;
+    }
+    state.deviceNameBusy = true;
+    updateDeviceNameUi();
+    showPanelNotice('settings-notice', '');
+    try {
+      const resp = await api('device/name', { method: 'PUT', body: { displayName: name } });
+      state.deviceNameDirty = false;
+      let applied = false;
+      if (resp && typeof resp === 'object') {
+        if (resp.preferences && typeof resp.preferences === 'object') applied = applyPreferences(resp.preferences);
+        else if (resp.displayName !== undefined || resp.webService !== undefined || resp.desktop !== undefined) applied = applyPreferences(resp);
+      }
+      if (!applied) await loadPreferences({ silent: true, force: true });
+      toast(reset ? `已将设备名称恢复为主机名「${name}」` : `设备名称已保存为「${name}」`, 'ok');
+      // The cloud device list may be cached; refresh it silently when it was already loaded.
+      if (state.cloudLoaded && state.cloud) loadCloudDevices({ silent: true });
+    } catch (err) {
+      if (err.status !== 401) {
+        showPanelNotice('settings-notice', `保存设备名称失败：${err.message || '请求失败'}`, 'error');
+        toast(`保存设备名称失败：${err.message || '请求失败'}`, 'error');
+      }
+    } finally {
+      state.deviceNameBusy = false;
+      updateDeviceNameUi();
+      updateWebServiceUi();
+    }
+  }
+
+  async function setWebService(enabled) {
+    if (state.webBusy) return;
+    const prefs = state.prefs;
+    if (!prefs || state.prefsUnsupported) { toast('当前后端不支持 Web 服务设置', 'error'); updateWebServiceUi(); return; }
+    if (prefs.desktop === false) {
+      toast('Web 服务仅能在桌面版应用中开启或关闭', 'error');
+      updateWebServiceUi();
+      return;
+    }
+    state.webBusy = true;
+    state.webPendingEnabled = !!enabled;
+    updateWebServiceUi();
+    showPanelNotice('settings-notice', '');
+    try {
+      const data = await api('web-service', { method: 'PUT', body: { enabled: !!enabled } });
+      const ws = normalizeWebService(data && (data.webService || data));
+      if (!ws) throw new Error('响应格式异常');
+      state.webService = ws;
+      if (state.prefs) state.prefs.webService = ws;
+      if (ws.error) toast(`Web 服务启动失败：${ws.error}`, 'error');
+      else toast(enabled ? 'Web 服务已启用，可在浏览器中打开管理页面' : 'Web 服务已关闭', 'ok');
+    } catch (err) {
+      if (err.status !== 401) {
+        const ws = err.data ? normalizeWebService(err.data.webService || null) : null;
+        if (ws) { state.webService = ws; if (state.prefs) state.prefs.webService = ws; }
+        let msg;
+        if (err.code === 'web_service_unavailable') msg = '当前不是桌面模式，Web 服务只能在桌面版应用中开启或关闭。';
+        else if (err.code === 'web_bind_failed') msg = `Web 服务启动失败：${err.message || '端口绑定失败'}`;
+        else msg = `切换 Web 服务失败：${err.message || '请求失败'}`;
+        showPanelNotice('settings-notice', msg, 'error');
+        toast(msg, 'error');
+      }
+    } finally {
+      state.webBusy = false;
+      updateWebServiceUi();
+      updateDeviceNameUi();
+      await loadPreferences({ silent: true, force: true });
+    }
+  }
+
+  async function copyWebUrl() {
+    const ws = state.webService || (state.prefs && state.prefs.webService);
+    if (!ws || !ws.listening) { toast('Web 服务尚未启用，启用后才能访问该地址', 'error'); return; }
+    const url = ws.url || DEFAULT_WEB_URL;
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(url);
+        toast('访问地址已复制', 'ok');
+        return;
+      }
+    } catch (err) { /* fall back to selection copy below */ }
+    const input = $('#web-url');
+    if (input) {
+      try {
+        input.focus();
+        input.select();
+        try { input.setSelectionRange(0, url.length); } catch (err) { /* ignore */ }
+        const ok = typeof document.execCommand === 'function' && document.execCommand('copy');
+        try { input.setSelectionRange(0, 0); } catch (err) { /* ignore */ }
+        input.blur();
+        if (ok) { toast('访问地址已复制', 'ok'); return; }
+      } catch (err) { /* ignore */ }
+    }
+    toast('无法自动复制，请手动选择地址后复制', 'error');
+  }
+
+  function openWebUrl() {
+    const ws = state.webService || (state.prefs && state.prefs.webService);
+    if (!ws || !ws.listening) { toast('Web 服务尚未启用，请先开启服务', 'error'); return; }
+    try {
+      // Do not pass "noopener" as a window feature: Chromium then returns null
+      // even when the tab opened successfully. Sever the opener afterwards.
+      const opened = window.open(ws.url || DEFAULT_WEB_URL, '_blank');
+      if (opened) { try { opened.opener = null; } catch (err) { /* ignore */ } }
+      else toast('已请求在新窗口打开；若浏览器没有响应，请复制地址后手动访问', 'info');
+    } catch (err) {
+      toast('无法自动打开浏览器窗口，请复制地址后手动访问', 'error');
+    }
+  }
+
+  function normalizeLocationItem(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const path = typeof raw.path === 'string' ? raw.path : '';
+    const id = raw.id !== undefined && raw.id !== null && String(raw.id) !== '' ? String(raw.id) : path;
+    if (!id && !path) return null;
+    return {
+      id: id || path,
+      path,
+      label: raw.label !== undefined && raw.label !== null && String(raw.label).trim() ? String(raw.label).trim() : '',
+      createdAt: raw.createdAt,
+      current: raw.current === true,
+      active: raw.active === true,
+      isDefault: raw.isDefault === true,
+      exists: raw.exists === undefined ? true : raw.exists === true
+    };
+  }
+
+  function normalizeBackupLocations(data) {
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
+    const rawList = Array.isArray(data.locations) ? data.locations : (Array.isArray(data.items) ? data.items : []);
+    const locations = [];
+    rawList.forEach((it) => {
+      const item = normalizeLocationItem(it);
+      if (item) locations.push(item);
+    });
+    const current = typeof data.current === 'string' ? data.current : '';
+    const currentActive = typeof data.currentActive === 'string' ? data.currentActive : '';
+    const def = typeof data.default === 'string' ? data.default : (typeof data.defaultPath === 'string' ? data.defaultPath : '');
+    const desired = typeof data.desired === 'string' ? data.desired : current;
+    return {
+      current: current || desired,
+      currentActive,
+      default: def,
+      desired: desired || current,
+      restartRequired: data.restartRequired === true,
+      locations
+    };
+  }
+
+  function applyBackupLocations(data) {
+    const view = normalizeBackupLocations(data);
+    if (!view) return false;
+    state.locations = view;
+    state.locationsLoaded = true;
+    state.locationsUnsupported = false;
+    state.locationsError = null;
+    state.locationsUpdatedAt = new Date().toISOString();
+    if (state.prefs && view.restartRequired) state.prefs.restartRequired = true;
+    applyStorageModeUi();
+    renderLocations();
+    renderOverviewIfVisible();
+    return true;
+  }
+
+  async function loadBackupLocations(opts = {}) {
+    if (state.locationsLoading && !opts.force) return false;
+    state.locationsLoading = true;
+    updateLocationsControls();
+    try {
+      const data = await api('backup-locations');
+      if (!applyBackupLocations(data)) throw new Error('响应格式异常');
+      if (!opts.silent) state.locationsNotice = null;
+      return true;
+    } catch (err) {
+      if (err.status === 401) return false;
+      state.locationsError = err;
+      if (isUnsupportedError(err)) {
+        state.locationsUnsupported = true;
+        state.locationsNotice = null;
+        applyStorageModeUi();
+      } else if (!opts.silent) {
+        state.locationsNotice = { text: `读取备份位置失败：${err.message || '请求失败'}`, level: 'error' };
+        if (state.tab === 'locations') toast(`读取备份位置失败：${err.message || '请求失败'}`, 'error');
+      }
+      return false;
+    } finally {
+      state.locationsLoading = false;
+      renderLocations();
+      renderOverviewIfVisible();
+      updateLocationsControls();
+    }
+  }
+
+  function locationIsProtected(l, loc) {
+    if (!l) return false;
+    const view = loc || state.locations || {};
+    return !!(l.current || l.active || l.isDefault
+      || samePath(l.path, view.current) || samePath(l.path, view.currentActive) || samePath(l.path, view.default));
+  }
+
+  function renderLocationsNotice(manualRestart) {
+    if (state.locationsNotice && state.locationsNotice.text) {
+      showPanelNotice('locations-notice', state.locationsNotice.text, state.locationsNotice.level || 'warn');
+      return;
+    }
+    if (manualRestart) {
+      showPanelNotice('locations-notice', '新的备份位置已保存，需要重新启动应用后生效。请关闭并重新打开澎湃备份，然后回到本页确认。', 'warn');
+      return;
+    }
+    if (state.locationsUnsupported) {
+      showPanelNotice('locations-notice', '此版本后端未提供备份位置管理；仍可在「目录与设备」中选择共享根目录内的备份子目录。', 'warn');
+      return;
+    }
+    showPanelNotice('locations-notice', '');
+  }
+
+  function renderLocations() {
+    if (!document.getElementById('panel-locations')) return;
+    const loc = state.locations;
+    const prefs = state.prefs;
+    const pendingRestart = !!(state.locationRestartPending && state.locationRestartAuto);
+    const manualRestart = !!(loc && loc.restartRequired && !pendingRestart);
+    const banner = $('#loc-restart-banner');
+    if (banner) {
+      if (pendingRestart) {
+        banner.hidden = false;
+        setText('loc-restart-title', '正在重启后台以应用新位置…');
+        setText('loc-restart-text', '请保持窗口开启。后台恢复后页面会自动刷新状态；如果页面没有自动重新载入，请稍候片刻或手动刷新本页。');
+      } else {
+        banner.hidden = true;
+      }
+    }
+    renderLocationsNotice(manualRestart && !pendingRestart);
+
+    const rootWarning = (prefs && prefs.backupRootWarning) || '';
+    setText('loc-root-warning', rootWarning);
+    const rootWarnEl = $('#loc-root-warning');
+    if (rootWarnEl) rootWarnEl.hidden = !rootWarning;
+
+    let activePath = '';
+    if (loc) activePath = loc.currentActive || loc.current || '';
+    else if (prefs) activePath = prefs.backupRootCurrent || prefs.backupRoot || '';
+    const currentEl = $('#loc-current-path');
+    if (currentEl) {
+      const text = activePath || (state.locationsUnsupported ? '此版本后端未提供备份位置管理'
+        : state.locationsLoading ? '正在读取…' : '尚未配置备份位置');
+      currentEl.textContent = text;
+      currentEl.title = activePath || '';
+    }
+    const badge = $('#loc-current-badge');
+    if (badge) {
+      if (pendingRestart) { badge.textContent = '正在切换…'; badge.className = 'badge warn'; }
+      else if (loc && loc.restartRequired) { badge.textContent = '待重启生效'; badge.className = 'badge warn'; }
+      else if (activePath) { badge.textContent = '使用中'; badge.className = 'badge ok'; }
+      else { badge.textContent = state.locationsUnsupported ? '—' : '未配置'; badge.className = 'badge warn'; }
+    }
+    setText('loc-default-path', (loc && loc.default) || (prefs && prefs.defaultBackupRoot) || '—');
+    const pendingRow = $('#loc-pending-row');
+    const pendingPath = loc && loc.restartRequired ? (loc.desired || loc.current || '') : '';
+    if (pendingRow) pendingRow.hidden = !pendingPath || pendingRestart;
+    setText('loc-pending-path', pendingPath || '—');
+    setText('loc-updated-at', state.locationsUpdatedAt ? `更新于 ${fmtClock(state.locationsUpdatedAt)}` : '—');
+
+    const listEl = $('#loc-list');
+    if (listEl) {
+      if (!loc) {
+        if (state.locationsLoading) {
+          listEl.innerHTML = '<div class="cloud-loading"><span class="spinner" aria-hidden="true"></span><span>正在读取已保存的位置…</span></div>';
+        } else if (state.locationsUnsupported) {
+          listEl.innerHTML = `<div class="loc-empty">${icon('folder')}<strong>此版本后端不支持备份位置管理</strong><span>仍可在「目录与设备」中选择共享根目录内的备份子目录。</span></div>`;
+        } else if (state.locationsError) {
+          listEl.innerHTML = `<div class="loc-empty">${icon('alert')}<strong>已保存的位置暂不可用</strong><span>请查看上方提示后点击「刷新」重试。</span></div>`;
+        } else {
+          listEl.innerHTML = '<p class="muted small">正在读取已保存的位置…</p>';
+        }
+      } else {
+        const items = loc.locations || [];
+        if (!items.length) {
+          listEl.innerHTML = `<div class="loc-empty">${icon('drive')}<strong>还没有可管理的位置</strong><span>添加新的备份位置后，已保存的位置会显示在这里。</span></div>`;
+        } else {
+          listEl.innerHTML = items.map((l) => {
+            const prot = locationIsProtected(l, loc);
+            const badges = [];
+            if (l.current) badges.push('<span class="badge accent">当前</span>');
+            if (l.active && !l.current) badges.push('<span class="badge ok">生效中</span>');
+            if (l.isDefault) badges.push('<span class="badge plain">默认</span>');
+            if (l.exists === false) badges.push('<span class="badge bad">目录不存在</span>');
+            const fallback = l.isDefault ? '默认备份位置' : (l.current ? '当前备份位置' : '备份位置');
+            const label = l.label || fallback;
+            const meta = [];
+            if (l.createdAt !== undefined && l.createdAt !== null && l.createdAt !== '') meta.push(`<span>添加于 ${esc(fmtTime(l.createdAt))}</span>`);
+            if (l.exists === false) meta.push('<span class="loc-missing">此文件夹当前不存在</span>');
+            meta.push(prot ? '<span>当前、生效中或默认位置受保护</span>' : '<span>非当前使用中的位置</span>');
+            let actions;
+            if (prot) {
+              actions = '<span class="loc-protected">受保护 · 不可移除或删除</span>';
+            } else {
+              const lock = state.locActionBusy ? ' disabled' : '';
+              const name = esc(label);
+              actions = `<button class="btn tiny ghost" type="button" data-action="loc-remove" data-id="${esc(l.id)}" data-name="${name}"${lock}>移除记录</button>`
+                + (l.exists !== false ? `<button class="btn tiny danger-ghost" type="button" data-action="loc-delete" data-id="${esc(l.id)}" data-name="${name}"${lock}>删除文件夹</button>` : '');
+            }
+            return `<div class="loc-row${l.current ? ' is-current' : ''}" data-location-id="${esc(l.id)}" data-location-path="${esc(l.path)}">
+              <div class="loc-main">
+                <div class="loc-title"><span>${esc(label)}</span>${badges.join('')}</div>
+                <div class="loc-path">${esc(l.path || '—')}</div>
+                <div class="loc-meta">${meta.join('')}</div>
+              </div>
+              <div class="loc-actions">${actions}</div>
+            </div>`;
+          }).join('');
+        }
+      }
+    }
+    updateLocationsControls();
+  }
+
+  function updateLocationsControls() {
+    if (!document.getElementById('panel-locations')) return;
+    const unavailable = !!state.locationsUnsupported;
+    const desktop = !state.prefs || state.prefs.desktop !== false;
+    const pick = $('#btn-location-pick');
+    const submit = $('#btn-location-submit');
+    const input = $('#loc-path-input');
+    const labelInput = $('#loc-label-input');
+    const migrate = $('#loc-migrate-check');
+    const applying = !!(state.locationRestartPending && state.locationRestartAuto);
+    if (pick) {
+      pick.disabled = unavailable || state.pickBusy || state.locationBusy || applying || !desktop;
+      const span = pick.querySelector('span');
+      if (span) span.textContent = state.pickBusy ? '正在打开选择器…' : '选择文件夹…';
+      pick.title = !desktop ? '系统文件夹选择器仅在桌面版中可用，请手动输入路径' : '打开系统文件夹选择器';
+    }
+    if (submit) {
+      submit.disabled = unavailable || state.locationBusy || state.pickBusy || applying;
+      submit.textContent = state.locationBusy ? '正在处理…' : (applying || state.locationRestartPending ? '正在应用新位置…' : '设为备份位置');
+    }
+    const locked = unavailable || state.locationBusy || applying;
+    [input, labelInput, migrate].forEach((el) => { if (el) el.disabled = locked; });
+    setText('loc-form-hint', state.locationBusy ? '正在复制备份数据并切换备份位置，请保持应用开启，稍候…'
+      : applying ? '后台正在重启以应用新位置，请保持窗口开启，稍候会自动恢复。'
+      : '应用新位置时后台可能会短暂重启，页面会自动等待并恢复。');
+  }
+
+  async function chooseLocationFolder() {
+    if (state.pickBusy || state.locationBusy || state.locationRestartPending) return;
+    if (state.locationsUnsupported) { toast('当前后端不支持选择文件夹', 'error'); return; }
+    if (state.prefsLoaded && state.prefs && state.prefs.desktop === false) {
+      toast('系统文件夹选择器仅在桌面版中可用，请手动输入完整路径', 'error');
+      return;
+    }
+    state.pickBusy = true;
+    state.locationsNotice = null;
+    renderLocations();
+    try {
+      const data = await api('backup-locations/pick-folder', { method: 'POST', body: {} });
+      if (data && data.cancelled) {
+        toast('已取消选择文件夹', 'info');
+      } else {
+        const chosen = data && (data.path || data.folder || data.dir);
+        if (!chosen || typeof chosen !== 'string') throw new Error('文件夹选择器未返回路径');
+        const input = $('#loc-path-input');
+        if (input) { input.value = chosen; input.focus(); }
+        toast('已选择文件夹，请确认后点击「设为备份位置」', 'info');
+      }
+    } catch (err) {
+      if (err.status !== 401) {
+        const msg = err.message || '请求失败';
+        state.locationsNotice = { text: `选择文件夹失败：${msg}`, level: 'error' };
+        toast(`选择文件夹失败：${msg}`, 'error');
+      }
+    } finally {
+      state.pickBusy = false;
+      renderLocations();
+    }
+  }
+
+  async function setBackupLocation() {
+    if (state.locationBusy || state.pickBusy || state.locationRestartPending) return;
+    if (state.locationsUnsupported) { toast('当前后端不支持备份位置管理', 'error'); return; }
+    const input = $('#loc-path-input');
+    const path = input ? String(input.value || '').trim() : '';
+    if (!path) { toast('请先选择或输入新的备份位置文件夹', 'error'); if (input) input.focus(); return; }
+    if (/[\u0000-\u001f\u007f]/.test(path)) { toast('文件夹路径包含无效字符', 'error'); if (input) input.focus(); return; }
+    const winAbs = /^[A-Za-z]:[\\/]/.test(path) || /^\\\\[^\\/]+[\\/][^\\/]+/.test(path);
+    if (!winAbs && !path.startsWith('/')) {
+      toast('请输入绝对路径，例如 D:\\PengpaiBackup', 'error');
+      if (input) input.focus();
+      return;
+    }
+    const loc = state.locations;
+    const activeNow = loc ? (loc.currentActive || '') : '';
+    if (activeNow && samePath(path, activeNow)) { toast('这个文件夹已经是当前生效的备份位置', 'info'); return; }
+    const migrateEl = $('#loc-migrate-check');
+    const migrate = !!(migrateEl && migrateEl.checked);
+    const labelEl = $('#loc-label-input');
+    const label = labelEl ? String(labelEl.value || '').trim() : '';
+    state.locationBusy = true;
+    state.locationsNotice = null;
+    renderLocations();
+    try {
+      const payload = { path, migrate: migrate, activate: true };
+      if (label) payload.label = label;
+      const data = await api('backup-locations', { method: 'POST', body: payload });
+      const restartScheduled = !!(data && data.restartScheduled === true);
+      const restartRequired = !!(data && (data.restartRequired === true || restartScheduled));
+      if (data && Array.isArray(data.locations)) applyBackupLocations(data);
+      if (restartScheduled) {
+        state.locationBusy = false;
+        beginLocationRestart(path, true);
+        return;
+      }
+      if (restartRequired) {
+        // Non-desktop backends cannot restart themselves; ask the user to relaunch.
+        state.locationBusy = false;
+        await Promise.allSettled([loadBackupLocations({ silent: true, force: true }), loadPreferences({ silent: true, force: true })]);
+        toast('新位置已保存，请重新启动应用后生效', 'ok');
+        return;
+      }
+      // Applied live (for example when the path equals the already active root).
+      state.locationBusy = false;
+      if (input) input.value = '';
+      if (labelEl) labelEl.value = '';
+      await Promise.allSettled([
+        loadBackupLocations({ silent: true, force: true }),
+        loadPreferences({ silent: true, force: true }),
+        loadStorage({ silent: true }), loadRecords({ silent: true, ignoreFilters: true }),
+        loadTrash({ silent: true }), loadTasks({ silent: true, force: true })
+      ]);
+      toast('备份位置已更新', 'ok');
+    } catch (err) {
+      if (err.status !== 401) {
+        let msg = err.message || '请求失败';
+        if (err.code === 'backup_in_progress') msg += '（请先停止手机备份会话或跨设备只读共享，再切换位置）';
+        else if (err.code === 'target_not_empty') msg += '（可勾选「同时复制当前备份数据到新位置」，或选择一个空文件夹）';
+        state.locationsNotice = { text: `设置备份位置失败：${msg}`, level: 'error' };
+        toast(`设置备份位置失败：${msg}`, 'error');
+      }
+    } finally {
+      state.locationBusy = false;
+      const applying = !!(state.locationRestartPending && state.locationRestartAuto);
+      if (!applying) await loadPreferences({ silent: true });
+      renderLocations();
+      updateLocationsControls();
+      renderOverviewIfVisible();
+    }
+  }
+
+  function beginLocationRestart(targetPath, auto) {
+    state.locationRestartPending = true;
+    state.locationRestartAuto = !!auto;
+    state.locationRestartStartedAt = Date.now();
+    state.locationTargetPath = targetPath || '';
+    state.locationsNotice = null;
+    clearTimeout(state.locationRestartTimer);
+    state.locationRestartTimer = setTimeout(pollLocationRestart, 1200);
+    renderLocations();
+  }
+
+  async function pollLocationRestart() {
+    if (!state.locationRestartPending || !state.locationRestartAuto) return;
+    let loc = null, prefs = null;
+    try { loc = await api('backup-locations'); } catch (err) { if (err.status === 401) return; }
+    try { prefs = await api('preferences'); } catch (err) { if (err.status === 401) return; }
+    if (loc && applyBackupLocations(loc)) {
+      const active = state.locations.currentActive || '';
+      const desired = state.locations.desired || state.locations.current || '';
+      const target = state.locationTargetPath || '';
+      const done = !state.locations.restartRequired && !!active
+        && (!target || samePath(active, target)) && (!desired || samePath(active, desired));
+      if (done) {
+        if (prefs) applyPreferences(prefs);
+        await finishLocationRestart();
+        return;
+      }
+    } else if (prefs && applyPreferences(prefs)) {
+      // preferences may arrive before the full view; keep polling for the applied root.
+    }
+    if (Date.now() - state.locationRestartStartedAt > LOCATION_WAIT_LIMIT_MS) {
+      state.locationRestartPending = false;
+      state.locationRestartAuto = false;
+      clearTimeout(state.locationRestartTimer);
+      state.locationsNotice = {
+        text: '等待后台重启超时。新位置已保存，但页面尚未确认新后台已生效；请稍候重新加载本页，或重新启动澎湃备份。',
+        level: 'warn'
+      };
+      renderLocations();
+      renderOverviewIfVisible();
+      return;
+    }
+    updateLocationsControls();
+    state.locationRestartTimer = setTimeout(pollLocationRestart, LOCATION_POLL_MS);
+  }
+
+  async function finishLocationRestart() {
+    state.locationRestartPending = false;
+    state.locationRestartAuto = false;
+    clearTimeout(state.locationRestartTimer);
+    state.locationTargetPath = '';
+    const input = $('#loc-path-input');
+    if (input) input.value = '';
+    const labelEl = $('#loc-label-input');
+    if (labelEl) labelEl.value = '';
+    renderLocations();
+    updateLocationsControls();
+    await Promise.allSettled([
+      loadStorage({ silent: true }),
+      loadRecords({ silent: true, ignoreFilters: true }),
+      loadTrash({ silent: true }),
+      loadTasks({ silent: true, force: true }),
+      loadPreferences({ silent: true, force: true })
+    ]);
+    renderOverviewIfVisible();
+    toast('新的备份位置已生效', 'ok');
+  }
+
+  function locationRowFromEvent(el) {
+    const id = el && el.dataset ? (el.dataset.id || '') : '';
+    const items = (state.locations && state.locations.locations) || [];
+    return { id, row: items.find((l) => String(l.id) === String(id)) || null };
+  }
+
+  function promptRemoveLocation(el) {
+    const { id, row } = locationRowFromEvent(el);
+    if (!row) { toast('位置列表已变化，请刷新后重试', 'error'); loadBackupLocations({ force: true }); return; }
+    if (locationIsProtected(row, state.locations)) { toast('当前、生效中或默认备份位置受保护，不能移除记录', 'error'); return; }
+    const name = row.label || row.path || '该位置';
+    askConfirm({
+      title: '移除已保存的备份位置',
+      confirmLabel: '移除记录',
+      message: `将从备份位置列表中移除「${name}」（${row.path}）。\n\n只会移除这条记录，不会删除该文件夹或其中的任何备份文件。`,
+      onConfirm: async () => {
+        state.locActionBusy = `remove:${id}`;
+        renderLocations();
+        try {
+          const data = await api(`backup-locations/${encodeURIComponent(id)}?deleteFiles=false&confirm=false`, { method: 'DELETE', body: {} });
+          if (data && Array.isArray(data.locations)) applyBackupLocations(data);
+          await Promise.allSettled([loadBackupLocations({ silent: true, force: true }), loadPreferences({ silent: true, force: true })]);
+          state.locationsNotice = null;
+          toast('已移除位置记录，文件夹与其中的文件均已保留', 'ok');
+        } catch (err) {
+          if (err.status !== 401) {
+            state.locationsNotice = { text: `移除位置记录失败：${err.message || '请求失败'}`, level: 'error' };
+            loadBackupLocations({ silent: true, force: true });
+          }
+          throw err;
+        } finally {
+          state.locActionBusy = '';
+          renderLocations();
+          renderOverviewIfVisible();
+        }
+      }
+    });
+  }
+
+  function promptDeleteLocation(el) {
+    const { id, row } = locationRowFromEvent(el);
+    if (!row) { toast('位置列表已变化，请刷新后重试', 'error'); loadBackupLocations({ force: true }); return; }
+    if (locationIsProtected(row, state.locations)) { toast('当前、生效中或默认备份位置受保护，不能删除文件夹', 'error'); return; }
+    const name = row.label || row.path || '该位置';
+    askConfirm({
+      title: '删除备份位置文件夹',
+      confirmLabel: '删除文件夹',
+      danger: true,
+      requireCheck: true,
+      checkLabel: '我确认永久删除该文件夹及其中的全部文件，此操作不可恢复',
+      message: `将从磁盘递归删除文件夹「${name}」：\n${row.path}\n\n该文件夹内的所有文件（包括备份）都会被永久删除，不会进入回收站，也无法恢复。\n\n只有不属于当前、生效中或默认的已保存位置才允许执行。`,
+      onConfirm: async () => {
+        state.locActionBusy = `delete:${id}`;
+        renderLocations();
+        try {
+          const data = await api(`backup-locations/${encodeURIComponent(id)}?deleteFiles=true&confirm=true`, { method: 'DELETE', body: {} });
+          if (data && Array.isArray(data.locations)) applyBackupLocations(data);
+          await Promise.allSettled([loadBackupLocations({ silent: true, force: true }), loadPreferences({ silent: true, force: true })]);
+          state.locationsNotice = null;
+          let extra = '';
+          if (data && data.files !== undefined) extra = `（已删除 ${asNumber(data.files, 0)} 个文件，${fmtBytes(asNumber(data.bytes, 0))}）`;
+          toast(`已删除备份位置文件夹${extra}`, 'ok');
+        } catch (err) {
+          if (err.status !== 401) {
+            state.locationsNotice = { text: `删除文件夹失败：${err.message || '请求失败'}`, level: 'error' };
+            loadBackupLocations({ silent: true, force: true });
+          }
+          throw err;
+        } finally {
+          state.locActionBusy = '';
+          renderLocations();
+          renderOverviewIfVisible();
+        }
+      }
+    });
+  }
+
+  // ---------------------------------------------------------------- overview dashboard
+  const SESSION_SHORT_SUB = {
+    idle: '尚未登录小米账号，点击前往扫码',
+    starting: '正在启动协议运行时…',
+    connecting: '正在连接协议服务…',
+    awaiting_scan: '等待用小米手机扫码授权',
+    authorizing: '扫码已确认，正在完成授权…',
+    authorized: '授权成功，正在发布存储服务…',
+    publishing: '正在发布存储服务，等待手机发现…',
+    published: '存储服务已发布，可被手机发现',
+    login_required: '需要登录，点击前往扫码授权',
+    expired: '授权已过期，请重新扫码登录',
+    error: '会话异常，请查看运行日志',
+    stopping: '正在停止协议进程…',
+    stopped: '会话已停止，凭据仍保留在本机',
+    closed: '本次会话已结束',
+    exited: '协议进程已退出，请查看错误信息'
+  };
+
+  function renderOverviewIfVisible() {
+    if (state.tab === 'overview') renderOverview();
+  }
+
+  async function refreshOverviewData() {
+    if (state.overviewRefreshing) return;
+    state.overviewRefreshing = true;
+    try {
+      await Promise.allSettled([
+        loadStorage({ silent: true }),
+        loadRecords({ silent: true, ignoreFilters: true }),
+        loadTrash({ silent: true }),
+        loadTasks({ silent: true, force: true }),
+        refreshSession(),
+        loadPreferences({ silent: true }),
+        loadBackupLocations({ silent: true })
+      ]);
+      state.overviewUpdatedAt = new Date().toISOString();
+    } finally {
+      state.overviewRefreshing = false;
+      renderOverview();
+    }
+  }
+
+  function renderOverviewRecords(rec) {
+    const el = $('#ov-recent-records');
+    if (!el) return;
+    if (!rec) {
+      const failed = !!state.recordsError;
+      el.innerHTML = `<div class="ov-empty">${icon('archive')}<strong>${failed ? '暂时无法读取备份记录' : '正在读取备份记录…'}</strong><span>${failed ? '请稍后刷新，或前往「备份记录」查看错误提示。' : '本机备份状态会在几秒内显示。'}</span>${failed ? '<button class="btn small ghost" type="button" data-action="refresh-overview">重试</button>' : ''}</div>`;
+      return;
+    }
+    const records = Array.isArray(rec.records) ? rec.records.slice() : [];
+    records.sort((a, b) => timeValue(b.createdAt) - timeValue(a.createdAt));
+    const list = records.slice(0, 4);
+    if (!list.length) {
+      const selected = !!rec.selected;
+      el.innerHTML = `<div class="ov-empty">${icon('archive')}<strong>${selected ? '还没有备份记录' : '尚未设置备份位置'}</strong><span>${selected ? '手机完成第一次备份后，最近的记录会显示在这里。' : '选择一个文件夹来保存手机备份，然后回到这里查看。'}</span><button class="btn small primary" type="button" data-tab-link="${selected ? 'records' : 'locations'}">${selected ? '查看备份记录' : '设置备份位置'}</button></div>`;
+      return;
+    }
+    el.innerHTML = list.map((r) => {
+      const dev = r.deviceName ? String(r.deviceName) : '未命名设备';
+      const kind = r.kind === 'app' ? '应用备份' : '全部备份';
+      const name = r.name || r.relPath || '';
+      return `<button class="ov-record-item" type="button" data-action="browse-record" data-path="${esc(r.relPath || '.')}" title="浏览此记录的文件">
+        <span class="ov-item-icon${r.kind === 'app' ? ' coral' : ''}" aria-hidden="true">${icon(r.kind === 'app' ? 'folder' : 'archive')}</span>
+        <span class="ov-item-main">
+          <span class="ov-item-title">${esc(dev)} · ${esc(kind)}</span>
+          <span class="ov-item-meta"><span>${esc(fmtListTime(r.createdAt))}</span><span class="dot-sep">${esc(name)}</span>${r.complete === false ? '<span class="badge warn">未完成</span>' : ''}</span>
+        </span>
+        <span class="ov-item-side">
+          <span class="ov-item-size">${esc(fmtBytes(r.sizeBytes))}</span>
+          <span class="ov-item-time">${r.fileCount !== undefined ? `${esc(r.fileCount)} 个文件` : ''}</span>
+        </span>
+      </button>`;
+    }).join('');
+  }
+
+  function renderOverviewTasks(tasks) {
+    const el = $('#ov-recent-tasks');
+    if (!el) return;
+    if (!tasks) {
+      const failed = !!state.tasksError;
+      el.innerHTML = `<div class="ov-empty">${icon('tasks')}<strong>${failed ? '任务信息暂不可用' : '正在读取任务列表…'}</strong><span>${failed ? '当前后端可能未提供任务管理，或服务暂时忙碌。' : '备份、清理与还原任务会显示在这里。'}</span></div>`;
+      return;
+    }
+    const sorted = tasks.slice().sort((a, b) => (isTaskActive(b) ? 1 : 0) - (isTaskActive(a) ? 1 : 0)
+      || timeValue(b.updatedAt || b.createdAt) - timeValue(a.updatedAt || a.createdAt));
+    const list = sorted.slice(0, 4);
+    if (!list.length) {
+      el.innerHTML = `<div class="ov-empty">${icon('tasks')}<strong>还没有任务记录</strong><span>手机开始备份、后台清理或跨设备共享时，任务进度会显示在这里。</span><button class="btn small ghost" type="button" data-tab-link="tasks">查看任务</button></div>`;
+      return;
+    }
+    el.innerHTML = list.map((t) => {
+      const kind = String(t.kind || '');
+      const tone = taskStateTone(t);
+      const active = isTaskActive(t);
+      const title = t.title !== undefined && t.title !== null && String(t.title).trim() ? String(t.title).trim() : taskKindLabel(t);
+      const cls = active ? 'amber' : tone === 'ok' ? 'emerald' : tone === 'bad' ? 'coral' : '';
+      const ic = kind === 'cleanup' ? 'trash' : kind === 'restore-share' ? 'restore' : kind === 'verify' ? 'shield' : 'tasks';
+      const prog = taskProgressInfo(t);
+      let meta = `${esc(taskKindLabel(t))}<span class="dot-sep">${esc(fmtListTime(t.updatedAt || t.completedAt || t.createdAt))}</span>`;
+      if (prog.showBar && prog.percent !== null) meta += `<span class="dot-sep">${esc(prog.percent)}%</span>`;
+      return `<button class="ov-task-item" type="button" data-tab-link="tasks" title="查看任务详情">
+        <span class="ov-item-icon${cls ? ` ${cls}` : ''}" aria-hidden="true">${icon(ic)}</span>
+        <span class="ov-item-main">
+          <span class="ov-item-title">${esc(title)}</span>
+          <span class="ov-item-meta">${meta}</span>
+        </span>
+        <span class="ov-item-side"><span class="${badgeClass(tone)}">${esc(taskStateLabel(t))}</span></span>
+      </button>`;
+    }).join('');
+  }
+
+  function renderOverview() {
+    if (!document.getElementById('panel-overview')) return;
+    const rec = state.records;
+    const sum = (rec && rec.summary) || {};
+    const records = rec && Array.isArray(rec.records) ? rec.records : [];
+    const count = rec ? (sum.records !== undefined ? asNumber(sum.records, 0) : records.length) : null;
+    const totalBytes = rec ? asNumber(sum.totalBytes, 0) : 0;
+    const complete = rec ? asNumber(sum.complete, 0) : 0;
+    const incomplete = rec ? asNumber(sum.incomplete, 0) : 0;
+    const devices = rec ? (sum.devices !== undefined ? asNumber(sum.devices, 0) : (Array.isArray(rec.devices) ? rec.devices.length : 0)) : null;
+    setText('ov-records', count === null ? '—' : String(count));
+    setText('ov-devices', devices === null ? '—' : String(devices));
+    setText('ov-records-sub', rec ? (count ? `完整 ${complete} · 未完成 ${incomplete}` : '还没有备份记录') : (state.recordsError ? '暂时无法读取' : '读取中…'));
+    setText('ov-devices-sub', rec ? (sum.lastBackupAt ? `最近备份 ${fmtListTime(sum.lastBackupAt)}` : '尚未有备份记录') : '读取中…');
+
+    const tasks = Array.isArray(state.tasks) ? state.tasks : null;
+    const active = tasks ? tasks.filter(isTaskActive) : [];
+    setText('ov-active-tasks', tasks ? String(active.length) : '—');
+    let activeSub = '读取中…';
+    if (tasks) {
+      if (active.length) {
+        const latest = active.slice().sort((a, b) => timeValue(b.createdAt) - timeValue(a.createdAt))[0];
+        activeSub = `${taskKindLabel(latest)} · ${taskStateLabel(latest)}`;
+      } else if (state.tasksError) activeSub = '任务信息暂不可用';
+      else activeSub = tasks.length ? `历史任务 ${tasks.length} 条 · 当前空闲` : '当前没有任务记录';
+    } else if (state.tasksError) activeSub = '任务信息暂不可用';
+    setText('ov-active-sub', activeSub);
+
+    const snap = state.session;
+    const st = snap && snap.state ? String(snap.state) : '';
+    const sessionLabel = st ? (SESSION_LABELS[st] || st) : '—';
+    setText('ov-session-state', sessionLabel);
+    setText('ov-session-sub', snap ? (SESSION_SHORT_SUB[st] || SESSION_DESC[st] || '请查看会话详情') : '读取中…');
+
+    // Hero summary sentence.
+    let summary = '正在读取本机备份状态…';
+    if (rec) {
+      if (rec.selected) {
+        if (count) summary = `已守护 ${count} 条备份记录，合计 ${fmtBytes(totalBytes)}${incomplete ? `；其中 ${incomplete} 条尚未完成` : '，全部完整落盘'}。`;
+        else summary = '备份位置已就绪，还没有备份记录。手机开始备份后，记录会出现在这里。';
+      } else {
+        summary = '还没有可用的备份位置。前往「备份位置」选择文件夹，或查看当前后台状态。';
+      }
+      if (active.length) summary += ` 当前有 ${active.length} 项任务正在进行。`;
+    } else if (state.recordsError) {
+      summary = '暂时无法读取备份记录，请稍后刷新或检查本机后台服务。';
+    }
+    setText('ov-summary-line', summary);
+
+    renderOverviewRecords(rec);
+    renderOverviewTasks(tasks);
+
+    // Storage card.
+    const sto = state.storage;
+    let rootPath = '';
+    let rootBadge = '—';
+    let rootBadgeCls = 'badge';
+    if (sto) {
+      const locActive = state.locations && state.locations.currentActive ? state.locations.currentActive : '';
+      rootPath = sto.selectedPath || locActive || (state.prefs && state.prefs.backupRootCurrent) || '';
+      if (sto.selected && sto.selectedExists) { rootBadge = '使用中'; rootBadgeCls = 'badge ok'; }
+      else if (sto.selected) { rootBadge = '目录不可用'; rootBadgeCls = 'badge bad'; }
+      else { rootBadge = '未选择'; rootBadgeCls = 'badge warn'; rootPath = rootPath || sto.shareDir || ''; }
+      if (!rootPath) rootPath = sto.shareDir || '尚未选择备份目录';
+    }
+    setText('ov-root-path', rootPath || (state.locationsUnsupported ? '—' : '读取中…'));
+    const rootBadgeEl = $('#ov-root-badge');
+    if (rootBadgeEl) { rootBadgeEl.textContent = rootBadge; rootBadgeEl.className = rootBadgeCls; }
+    const cap = (sto && sto.capacity) || {};
+    const totalCap = asNumber(cap.totalBytes, 0), freeCap = asNumber(cap.freeBytes, 0), usedCap = asNumber(cap.usedBytes, 0);
+    const hasCap = totalCap > 0;
+    const pctCap = hasCap ? Math.max(0, Math.min(100, (usedCap / totalCap) * 100)) : 0;
+    setText('ov-cap-percent', hasCap ? `${pctCap.toFixed(1)}% 已用` : '—');
+    setText('ov-cap-used', hasCap ? fmtBytes(usedCap) : '—');
+    setText('ov-cap-free', hasCap ? fmtBytes(freeCap) : '—');
+    setText('ov-cap-total', hasCap ? fmtBytes(totalCap) : '—');
+    const ovFill = $('#ov-cap-fill');
+    if (ovFill) {
+      ovFill.style.width = `${pctCap}%`;
+      ovFill.classList.toggle('is-high', pctCap >= 85);
+    }
+
+    // Device & access card.
+    const prefs = state.prefs;
+    setText('ov-device-name', prefs ? (prefs.displayName || prefs.defaultDisplayName || '—')
+      : (state.prefsUnsupported ? '此版本后端不支持' : '读取中…'));
+    let locationText = '';
+    if (state.locations) locationText = state.locations.currentActive || '';
+    if (!locationText && prefs) locationText = prefs.backupRootCurrent || prefs.backupRoot || '';
+    if (!locationText && sto) locationText = sto.selectedPath || '';
+    setText('ov-location-path', locationText || (state.prefsUnsupported ? '此版本不支持' : (state.locations && state.locations.current) || '尚未设置'));
+
+    const ws = state.webService || (prefs && prefs.webService);
+    let webState = '读取中…', webTone = 'idle', webText = '—';
+    if (state.prefsUnsupported) { webState = '不可用'; webTone = 'idle'; webText = '此版本后端未提供 Web 服务设置'; }
+    else if (ws) {
+      if (ws.listening) { webState = '运行中'; webTone = 'ok'; webText = ws.url; }
+      else if (ws.error) { webState = '启动失败'; webTone = 'bad'; webText = ws.error; }
+      else { webState = '已关闭'; webTone = 'idle'; webText = '启用后可在浏览器打开同一管理页'; }
+    } else if (state.prefsLoaded) {
+      webState = '未知'; webTone = 'idle'; webText = '请前往「设备与 Web 服务」查看';
+    }
+    setAccessState('ov-web-state', webState, webTone);
+    setText('ov-web-url', webText);
+
+    let phoneState = '读取中…', phoneTone = 'idle', phoneDetail = '—';
+    if (snap && st) {
+      phoneState = sessionLabel;
+      phoneTone = STATE_TONE[st] || 'idle';
+      if (st === 'published') phoneDetail = '存储服务已发布，可被手机发现';
+      else if (st === 'awaiting_scan') phoneDetail = '请用小米手机扫描二维码完成授权';
+      else if (st === 'idle' || st === 'stopped' || st === 'closed') phoneDetail = '尚未连接，点击前往登录或恢复会话';
+      else if (st === 'error' || st === 'exited') phoneDetail = snap.error && snap.error.message ? snap.error.message : '会话异常，请前往小米登录页查看诊断';
+      else phoneDetail = SESSION_SHORT_SUB[st] || SESSION_DESC[st] || '点击查看会话详情';
+    }
+    setAccessState('ov-phone-state', phoneState, phoneTone);
+    setText('ov-phone-detail', phoneDetail);
+  }
+
+  async function refreshCurrentTab() {
+    switch (state.tab) {
+      case 'overview': await refreshOverviewData(); break;
+      case 'records': await loadRecords(); break;
+      case 'files': await loadFiles(state.filePath); break;
+      case 'trash': await loadTrash(); break;
+      case 'retention': await loadSettings(); break;
+      case 'tasks': await loadTasks({ force: true }); break;
+      case 'restore': state.restoreError = null; await loadRestoreShares(); break;
+      case 'cloud': await loadCloudDevices(); break;
+      case 'locations': state.locationsNotice = null; await Promise.allSettled([loadBackupLocations({ force: true }), loadPreferences({ silent: true, force: true })]); break;
+      case 'settings': showPanelNotice('settings-notice', ''); await loadPreferences({ force: true }); break;
+      case 'storage': await Promise.allSettled([loadStorage(), loadRecords(), loadTrash()]); break;
+      case 'session': await refreshSession(); break;
+      case 'logs': await loadLogs(); break;
+      default: break;
+    }
+  }
+  // ---------------------------------------------------------------- session actions
+  async function startSession(resume) {
+    try {
+      const snap = await api('session/start', { method: 'POST', body: { resumeOnly: !!resume, mode: resume ? 'resume' : 'login' } });
+      applySession(snap);
+      showTab('session');
+      toast(resume ? '已请求恢复已授权会话，等待协议事件…' : '已启动小米登录会话，等待二维码…', 'ok');
+    } catch (err) {
+      if (err.data && err.data.session) applySession(err.data.session);
+      if (err.status !== 401) toast(err.message, 'error');
+      showTab('session');
+    }
+  }
+  async function stopSession() {
+    try {
+      const snap = await api('session/stop', { method: 'POST', body: {} });
+      applySession(snap);
+      toast('会话已停止', 'ok');
+    } catch (err) {
+      if (err.data && err.data.session) applySession(err.data.session);
+      if (err.status !== 401) toast(err.message, 'error');
+    }
+  }
+  async function logoutSession() {
+    try {
+      const snap = await api('session/logout', { method: 'POST', body: {} });
+      applySession(snap);
+      toast('已退出登录', 'ok');
+    } catch (err) {
+      if (err.data && err.data.session) applySession(err.data.session);
+      if (err.status !== 401) toast(err.message, 'error');
+    }
+  }
+
+  // ---------------------------------------------------------------- record actions
+  function summarizeDeleteResults(data, fallback) {
+    if (!data || !Array.isArray(data.results)) return fallback || '操作完成';
+    const failed = data.results.filter((r) => !r.ok);
+    if (!failed.length) return null;
+    return `${failed.length} 项失败：${failed[0].error || '未知错误'}`;
+  }
+  async function doDelete(ids, mode) {
+    const body = { ids, mode };
+    if (mode === 'permanent') body.confirm = 'PERMANENT';
+    const data = await api('records/delete', { method: 'POST', body });
+    const problem = summarizeDeleteResults(data);
+    if (problem) toast(problem, 'error');
+    else toast(mode === 'trash' ? '已移入回收站' : '已永久删除', 'ok');
+  }
+  async function doRestore(id) {
+    const data = await api('trash/restore', { method: 'POST', body: { ids: [id] } });
+    const problem = summarizeDeleteResults(data);
+    if (problem) toast(problem, 'error');
+    else toast('已还原到原位置', 'ok');
+  }
+  async function doPurge(id) {
+    const data = await api('trash/purge', { method: 'POST', body: { ids: [id], confirm: 'PERMANENT' } });
+    const problem = summarizeDeleteResults(data);
+    if (problem) toast(problem, 'error');
+    else toast('已彻底清除回收站条目', 'ok');
+  }
+
+  // ---------------------------------------------------------------- confirm dialog
+  const dialog = $('#confirm-dialog');
+  function askConfirm(opts) {
+    state.pending = opts;
+    setText('dialog-title', opts.title || '确认操作');
+    setText('dialog-message', opts.message || '');
+    const checkRow = $('#dialog-check-row');
+    const check = $('#dialog-check');
+    const btn = $('#dialog-confirm');
+    if (opts.requireCheck) {
+      checkRow.hidden = false;
+      check.checked = false;
+      setText('dialog-check-label', opts.checkLabel || '我确认此操作不可恢复');
+      btn.disabled = true;
+    } else {
+      checkRow.hidden = true;
+      check.checked = false;
+      btn.disabled = false;
+    }
+    btn.textContent = opts.confirmLabel || '确认';
+    btn.className = `btn ${opts.danger ? 'danger' : 'primary'}`;
+    if (typeof dialog.showModal === 'function') {
+      if (!dialog.open) dialog.showModal();
+    } else {
+      dialog.setAttribute('open', '');
+    }
+  }
+  function closeDialog() {
+    state.pending = null;
+    if (typeof dialog.close === 'function' && dialog.open) dialog.close();
+    else dialog.removeAttribute('open');
+  }
+
+  // ---------------------------------------------------------------- token gate
+  function showTokenGate() {
+    const gate = $('#token-gate');
+    if (!gate || !gate.hidden) return;
+    gate.hidden = false;
+    const input = $('#token-input');
+    if (input) setTimeout(() => input.focus(), 30);
+  }
+  function submitToken() {
+    const input = $('#token-input');
+    const value = (input && input.value || '').trim();
+    if (!value) {
+      const err = $('#token-error');
+      if (err) { err.hidden = false; err.textContent = '请输入访问令牌'; }
+      return;
+    }
+    state.token = value;
+    document.cookie = `guicang_token=${encodeURIComponent(value)}; path=/; SameSite=Strict; max-age=86400`;
+    window.location.reload();
+  }
+
+  // ---------------------------------------------------------------- event wiring
+  function bindEvents() {
+    document.addEventListener('click', (ev) => {
+      const tabBtn = ev.target.closest('[data-tab], [data-tab-link]');
+      if (tabBtn) {
+        showTab(tabBtn.dataset.tab || tabBtn.dataset.tabLink);
+        return;
+      }
+      const el = ev.target.closest('[data-action]');
+      if (!el) return;
+      const action = el.dataset.action;
+      const run = async () => {
+        switch (action) {
+          case 'refresh-current': {
+            if (el.disabled) break;
+            el.disabled = true;
+            el.classList.add('is-spinning');
+            try {
+              await refreshCurrentTab();
+              toast('已刷新当前页面', 'ok');
+            } finally {
+              el.disabled = false;
+              el.classList.remove('is-spinning');
+            }
+            break;
+          }
+          case 'refresh-overview': {
+            if (state.overviewRefreshing) break;
+            await refreshOverviewData();
+            toast(state.recordsError ? '刷新未完全成功，请查看页面提示' : '状态已刷新', state.recordsError ? 'error' : 'ok');
+            break;
+          }
+          case 'refresh-trash': await loadTrash(); break;
+          case 'refresh-locations': {
+            state.locationsNotice = null;
+            await Promise.allSettled([loadBackupLocations({ force: true }), loadPreferences({ silent: true, force: true })]);
+            break;
+          }
+          case 'pick-folder': await chooseLocationFolder(); break;
+          case 'set-location': await setBackupLocation(); break;
+          case 'loc-remove': promptRemoveLocation(el); break;
+          case 'loc-delete': promptDeleteLocation(el); break;
+          case 'save-device-name': await saveDeviceName(false); break;
+          case 'reset-device-name': await saveDeviceName(true); break;
+          case 'copy-web-url': await copyWebUrl(); break;
+          case 'open-web-url': openWebUrl(); break;
+          case 'refresh-storage': await Promise.allSettled([loadStorage(), loadRecords(), loadTrash()]); break;
+          case 'select-dir': {
+            if (isStorageManaged()) {
+              toast('备份位置由「备份位置」统一管理，请在该页面更换备份根目录', 'info');
+              showTab('locations');
+              break;
+            }
+            const rel = el.dataset.rel || '';
+            try {
+              const data = await api('storage/select', { method: 'POST', body: { rel } });
+              state.storage = data; applyStorage(data);
+              toast('已切换备份目录', 'ok');
+              await Promise.allSettled([loadRecords(), loadTrash()]);
+            } catch (err) { if (err.status !== 401) toast(err.message, 'error'); }
+            break;
+          }
+          case 'create-dir': {
+            if (isStorageManaged()) {
+              toast('备份位置由「备份位置」统一管理，请在该页面更换备份根目录', 'info');
+              showTab('locations');
+              break;
+            }
+            const input = $('#new-dir-name');
+            const name = (input && input.value || '').trim();
+            if (!name) { toast('请输入新目录名称', 'error'); if (input) input.focus(); break; }
+            try {
+              const data = await api('storage/select', { method: 'POST', body: { rel: name, create: true } });
+              state.storage = data; applyStorage(data);
+              if (input) input.value = '';
+              toast('已创建并选用备份目录', 'ok');
+              await Promise.allSettled([loadRecords(), loadTrash()]);
+            } catch (err) { if (err.status !== 401) toast(err.message, 'error'); }
+            break;
+          }
+          case 'refresh-records': await Promise.allSettled([loadRecords(), loadTrash(), loadStorage()]); break;
+          case 'clear-filters': {
+            ['filter-device', 'filter-kind', 'filter-status'].forEach((id) => { const s = document.getElementById(id); if (s) s.value = ''; });
+            await loadRecords();
+            break;
+          }
+          case 'browse-record': {
+            const path = el.dataset.path || '.';
+            state.filePath = path;
+            showTab('files');
+            break;
+          }
+          case 'trash-record': {
+            const id = el.dataset.id, name = el.dataset.name || '记录';
+            askConfirm({
+              title: '移入回收站', confirmLabel: '移入回收站',
+              message: `将把备份记录「${name}」移动到 .guicang-trash 回收站。之后可以还原，或再彻底清除。`,
+              onConfirm: async () => { await doDelete([id], 'trash'); await Promise.allSettled([loadRecords(), loadTrash(), loadStorage()]); }
+            });
+            break;
+          }
+          case 'delete-record': {
+            const id = el.dataset.id, name = el.dataset.name || '记录';
+            askConfirm({
+              title: '永久删除备份记录', confirmLabel: '永久删除', danger: true, requireCheck: true,
+              checkLabel: '我确认永久删除该记录，此操作不可恢复',
+              message: `将从磁盘直接删除备份记录「${name}」及其中的全部文件，不进入回收站，无法恢复。`,
+              onConfirm: async () => { await doDelete([id], 'permanent'); await Promise.allSettled([loadRecords(), loadTrash(), loadStorage()]); }
+            });
+            break;
+          }
+          case 'restore-trash': {
+            try { await doRestore(el.dataset.id || ''); } catch (err) { if (err.status !== 401) toast(err.message, 'error'); }
+            await Promise.allSettled([loadRecords(), loadTrash(), loadStorage()]);
+            break;
+          }
+          case 'purge-trash': {
+            const id = el.dataset.id, name = el.dataset.name || '记录';
+            askConfirm({
+              title: '彻底清除回收站条目', confirmLabel: '彻底清除', danger: true, requireCheck: true,
+              checkLabel: '我确认彻底清除该条目，此操作不可恢复',
+              message: `将永久删除回收站中的「${name}」及其全部文件，无法恢复。`,
+              onConfirm: async () => { await doPurge(id); await Promise.allSettled([loadRecords(), loadTrash(), loadStorage()]); }
+            });
+            break;
+          }
+          case 'files-up': {
+            const parent = el.dataset.parent || '';
+            await loadFiles(parent === '' ? '.' : parent);
+            break;
+          }
+          case 'files-open': case 'files-goto': await loadFiles(el.dataset.path || '.'); break;
+          case 'refresh-files': await loadFiles(state.filePath); break;
+          case 'refresh-session': await refreshSession(); break;
+          case 'session-start': await startSession(false); break;
+          case 'session-start-resume': await startSession(true); break;
+          case 'session-stop': await stopSession(); break;
+          case 'session-logout': {
+            askConfirm({
+              title: '退出小米登录', confirmLabel: '退出登录', danger: true,
+              message: '将停止当前会话并向协议进程发送 stop（退出登录、解除本机绑定）。已保存的凭据会被清除，需要重新扫码才能恢复。',
+              onConfirm: async () => { await logoutSession(); }
+            });
+            break;
+          }
+          case 'refresh-logs': await loadLogs(); break;
+          case 'refresh-retention': await loadSettings(); break;
+          case 'save-retention': await saveSettings(); break;
+          case 'preview-cleanup': await loadCleanupPreview(); break;
+          case 'run-cleanup': await runCleanupFlow(); break;
+          case 'refresh-tasks': await loadTasks(); break;
+          case 'task-cancel': {
+            const id = el.dataset.id || '';
+            const task = findTask(id);
+            if (!task) { toast('任务状态已变化，请刷新后重试', 'error'); await loadTasks({ silent: true, force: true }); break; }
+            const kindText = taskKindLabel(task);
+            const title = task.title ? String(task.title) : kindText;
+            let extra = '已接收的备份文件会保留，不会删除；';
+            if (task.kind === 'cleanup') extra = '清理任务会标记为已取消；已经移入回收站的记录不会被自动还原，正在进行的移动会安全结束；';
+            else if (task.kind === 'backup') extra = '已接收的备份文件会保留，不会删除；若手机端仍在写入，请先在手机上取消备份，之后完成的记录会作为新任务显示；';
+            askConfirm({
+              title: '取消任务',
+              confirmLabel: '取消任务',
+              danger: true,
+              message: `将请求取消${kindText}任务「${title}」。${extra}此操作不会删除任何备份文件。`,
+              onConfirm: async () => { await taskActionRequest(id, 'cancel'); }
+            });
+            break;
+          }
+          case 'task-retry': {
+            const id = el.dataset.id || '';
+            const task = findTask(id);
+            if (!task) { toast('任务状态已变化，请刷新后重试', 'error'); await loadTasks({ silent: true, force: true }); break; }
+            await taskActionRequest(id, 'retry');
+            break;
+          }
+          case 'task-delete': {
+            const id = el.dataset.id || '';
+            const task = findTask(id);
+            const title = task ? (task.title ? String(task.title) : taskKindLabel(task)) : id;
+            askConfirm({
+              title: '删除任务记录',
+              confirmLabel: '删除记录',
+              danger: true,
+              message: `将仅删除任务记录「${title}」，不会删除任何备份文件；已接收的备份仍保留在存储目录中。已删除的任务记录不会自动恢复。`,
+              onConfirm: async () => { await deleteTaskRecord(id); }
+            });
+            break;
+          }
+          case 'refresh-cloud': {
+            const ok = await loadCloudDevices();
+            if (ok) toast('云端设备目录已刷新', 'ok');
+            break;
+          }
+          case 'cloud-delete': {
+            if (state.cloudLoading) { toast('正在刷新云端目录，请稍候', 'info'); break; }
+            const cloud = state.cloud;
+            const id = el.dataset.id || '';
+            const device = cloud && (cloud.devices || []).find((d) => d.id === id);
+            if (!cloud || !device) { toast('设备列表已变化，请先刷新云端目录', 'error'); await loadCloudDevices({ silent: true }); break; }
+            if (device.current) { toast('本机设备受保护，不能注销', 'error'); break; }
+            const version = cloud.version;
+            if (version === undefined || version === null || version === '') { toast('缺少云端目录版本，请刷新后重试', 'error'); break; }
+            askConfirm({
+              title: '确认注销云端设备',
+              confirmLabel: '确认注销',
+              danger: true,
+              message: `将从小米云端注销设备「${device.name}」（设备 ID：${device.id}）。此操作仅移除云端设备互联记录，不会删除 NAS 中已保存的任何备份文件。注销后本应用内无法撤销，并可能影响仍在使用该设备记录的手机；请确认该设备已不再使用。`,
+              onConfirm: async () => { await deleteCloudDevice(id, version); }
+            });
+            break;
+          }
+          case 'refresh-restore': {
+            state.restoreError = null;
+            await loadRestoreShares();
+            break;
+          }
+          case 'restore-start': {
+            const id = el.dataset.id || '';
+            const restore = state.restore;
+            const source = restore && (restore.sources || []).find((s) => s.deviceId === id);
+            if (!source) { toast('来源设备已变化，请先刷新来源列表', 'error'); await loadRestoreShares({ silent: true, force: true }); break; }
+            if (restore.active) { toast('请先结束当前的只读共享，再开启新的共享', 'error'); break; }
+            if (!restoreSourceEligible(source)) { toast('该来源没有已校验的完整备份，暂不能开启只读共享', 'error'); break; }
+            await startRestoreShare(source);
+            break;
+          }
+          case 'restore-finish': {
+            const restore = state.restore;
+            const active = restore && restore.active;
+            if (!active) { toast('当前没有进行中的只读共享', 'info'); await loadRestoreShares({ silent: true, force: true }); break; }
+            const source = String(active.sourceDeviceId || '');
+            if (!source) { toast('共享记录缺少来源设备 ID，无法结束共享；请刷新后重试', 'error'); break; }
+            const srcName = active.sourceDeviceName || active.sourceDeviceId || '来源手机';
+            askConfirm({
+              title: '结束只读共享',
+              confirmLabel: '结束共享',
+              danger: true,
+              message: `将结束对「${srcName}」的只读共享。如果目标手机仍在还原，传输会中断，需要重新开启共享后再试；请确认目标手机已完成还原。结束共享不会删除任何备份文件。`,
+              onConfirm: async () => { await finishRestoreShare(source); }
+            });
+            break;
+          }
+          case 'dialog-cancel': closeDialog(); break;
+          case 'token-submit': submitToken(); break;
+          default: break;
+        }
+      };
+      run().catch((err) => { if (err && err.status !== 401) toast(err.message || '操作失败', 'error'); });
+    });
+
+    const check = $('#dialog-check');
+    if (check) {
+      check.addEventListener('change', () => {
+        const btn = $('#dialog-confirm');
+        if (btn && state.pending && state.pending.requireCheck) btn.disabled = !check.checked;
+      });
+    }
+    const confirmBtn = $('#dialog-confirm');
+    if (confirmBtn) {
+      confirmBtn.addEventListener('click', async () => {
+        const pending = state.pending;
+        if (!pending) return;
+        if (pending.requireCheck && !($('#dialog-check') && $('#dialog-check').checked)) return;
+        confirmBtn.disabled = true;
+        const old = confirmBtn.textContent;
+        confirmBtn.textContent = '处理中…';
+        try {
+          await pending.onConfirm();
+          closeDialog();
+        } catch (err) {
+          if (err && err.status !== 401) toast(err.message || '操作失败', 'error');
+        } finally {
+          confirmBtn.textContent = old;
+          if (state.pending) confirmBtn.disabled = !!state.pending.requireCheck && !($('#dialog-check') && $('#dialog-check').checked);
+        }
+      });
+    }
+    if (dialog) {
+      dialog.addEventListener('cancel', () => { state.pending = null; });
+      dialog.addEventListener('close', () => { state.pending = null; });
+    }
+
+    ['filter-device', 'filter-kind', 'filter-status'].forEach((id) => {
+      const sel = document.getElementById(id);
+      if (sel) sel.addEventListener('change', () => { loadRecords(); });
+    });
+    ['retention-input', 'auto-cleanup-check', 'cleanup-time-input', 'notify-check'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.addEventListener('input', markSettingsDirty);
+      el.addEventListener('change', markSettingsDirty);
+    });
+    const newDirInput = $('#new-dir-name');
+    if (newDirInput) newDirInput.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); const btn = document.querySelector('[data-action="create-dir"]'); if (btn) btn.click(); } });
+
+    const deviceNameInput = $('#device-name-input');
+    if (deviceNameInput) {
+      deviceNameInput.addEventListener('input', () => {
+        if (state.deviceNameBusy) return;
+        state.deviceNameDirty = true;
+        updateDeviceNameUi();
+      });
+      deviceNameInput.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter') { ev.preventDefault(); saveDeviceName(false); }
+      });
+    }
+    const wsToggle = $('#web-service-toggle');
+    if (wsToggle) {
+      wsToggle.addEventListener('change', () => { setWebService(!!wsToggle.checked); });
+    }
+    const locPathInput = $('#loc-path-input');
+    if (locPathInput) {
+      locPathInput.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); setBackupLocation(); } });
+    }
+    const locLabelInput = $('#loc-label-input');
+    if (locLabelInput) {
+      locLabelInput.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); setBackupLocation(); } });
+    }
+
+    const tokenInput = $('#token-input');
+    if (tokenInput) {
+      tokenInput.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); submitToken(); } });
+    }
+  }
+
+  function connectEvents() {
+    if (!('EventSource' in window)) return;
+    try {
+      if (state.sse) state.sse.close();
+      const es = new EventSource('api/v1/events');
+      state.sse = es;
+      es.addEventListener('session', (ev) => {
+        try { applySession(JSON.parse(ev.data)); } catch (err) { /* ignore malformed frame */ }
+      });
+      es.onopen = () => {};
+      es.onerror = () => { /* EventSource reconnects automatically; polling fallback below */ };
+    } catch (err) { /* ignore */ }
+  }
+
+  function tick() {
+    state.tickCount++;
+    updateQRCountdown();
+    if (state.tab === 'session' && state.tickCount % 5 === 0) {
+      // Polling fallback in case SSE is disconnected (EventSource readyState 2 = CLOSED).
+      if (!state.sse || state.sse.readyState === 2) refreshSession();
+    }
+    if (state.tab === 'logs' && state.tickCount % 6 === 0 && !document.hidden) loadLogs();
+    if (state.tab === 'tasks' && state.tickCount % 2 === 0 && !document.hidden && !state.loading.tasks && !state.pending && !Object.keys(state.taskBusy).length) {
+      loadTasks({ silent: true });
+    }
+    if (state.tab === 'restore' && state.tickCount % 2 === 0 && !document.hidden && !state.loading.restore && !state.pending && !state.restoreBusy) {
+      loadRestoreShares({ silent: true });
+    }
+    if (state.tab === 'overview' && !document.hidden && !state.pending) {
+      if (state.tickCount % 4 === 0 && !state.loading.tasks) loadTasks({ silent: true });
+      if (state.tickCount % 15 === 5 && !state.overviewRefreshing) refreshOverviewData();
+    }
+    if (state.tickCount % 15 === 0) loadHealth();
+  }
+
+  async function boot() {
+    bindEvents();
+    // Initial page is the overview dashboard: it loads storage, records, trash,
+    // tasks, session, preferences and backup locations in one pass.
+    await Promise.allSettled([loadCapabilities(), loadHealth()]);
+    await refreshOverviewData();
+    connectEvents();
+    setInterval(tick, 1000);
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+  else boot();
+})();
