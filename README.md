@@ -6,7 +6,7 @@
 
 当前版本：**1.1.36-native.6**（桌面版）/ **pengpai-desktop 1.0.0**。
 
-![澎湃备份重设计桌面管理界面](native-win/assets/screenshot-desktop.png)
+![澎湃备份重设计桌面管理界面](assets/screenshot-desktop.png)
 
 ## 功能概览
 
@@ -23,6 +23,11 @@
 - **防火墙按需确认**：每次启动先只读检查真实入站规则；缺失/路径或端口变化时才中文
   提示，用户同意并通过 UAC 后创建三条定向规则（SMB TCP 1445、KCP UDP 49520、
   mDNS UDP 5353）。规则有效时不重复询问；8080 仅回环，无需放行。
+- **Windows 发现排障**：Server 2022 有线网卡 + WiFi 手机无法发现时，见
+  [TROUBLESHOOT-WINDOWS-DISCOVERY.md](TROUBLESHOOT-WINDOWS-DISCOVERY.md) 与只读脚本
+  `deploy/windows/Test-PengpaiDiscovery.ps1`；1.1.45 本身没有有线/WiFi 发现修复。
+- **1.1.45 参考同步**：DFS 重试/MD5/清理安全/诊断协议已合入 native，保留全部 Windows
+  适配；差异与未同步项见 [VERSION-1.45-SYNC.md](VERSION-1.45-SYNC.md)。
 - **云设备名称可修改**：默认取当前电脑名 `COMPUTERNAME`；可改成 1–32 个字符的名称
   或恢复主机名，运行中协议会重新发布设备名与 mDNS 广播。
 - **备份位置管理**：默认 `%LOCALAPPDATA%\Pengpai\share\Backup`；可选择/输入绝对
@@ -39,17 +44,17 @@
 ## 快速开始（Windows）
 
 从源码构建完整便携包需要 Windows x64、Go 1.27+ 与 Internet 首次下载 Python
-嵌入式运行时/依赖。构建入口和说明见 [native-win/build/README.md](native-win/build/README.md)：
+嵌入式运行时/依赖。构建入口和说明见 [build/README.md](build/README.md)：
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File native-win\build\build.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File build\build.ps1
 ```
 
-产物位于 `native-win\dist\Pengpai-Windows-x64\`。发布目录运行时不需要安装 Go、Python
+产物位于 `dist\Pengpai-Windows-x64\`。发布目录运行时不需要安装 Go、Python
 或管理员权限；WebView2 使用系统已安装的 Microsoft Edge WebView2 Runtime。
 
 双击 `pengpai-desktop.exe` 即可（`start.cmd` 仅作为旧快捷方式兼容入口）。更完整的
-功能、防火墙、数据位置与已知限制见 [native-win/README-WINDOWS.md](native-win/README-WINDOWS.md)。
+功能、防火墙、数据位置与已知限制见 [README-WINDOWS.md](README-WINDOWS.md)。
 
 ## 快速开始（Docker / Linux）
 
@@ -61,8 +66,8 @@ docker compose up -d --build
 或原生 Linux：
 
 ```bash
-./native-win/deploy/linux/build-linux.sh
-PENGPAI_SMB=off ./native-win/dist-linux/pengpai-web-linux-amd64 \
+./deploy/linux/build-linux.sh
+PENGPAI_SMB=off ./dist-linux/pengpai-web-linux-amd64 \
   --data-dir ./pengpai-data --share-dir ./pengpai-data/share \
   --listen 127.0.0.1:8080 --no-browser
 ```
@@ -75,16 +80,18 @@ PENGPAI_SMB=off ./native-win/dist-linux/pengpai-web-linux-amd64 \
 
 | 路径 | 说明 |
 |---|---|
-| `native-win/src/` | Go 1.23+ 原生管理后端（标准库 only），含内嵌重设计页面 |
-| `native-win/protocol/` | 适配 Windows/Linux 的原协议 Python 源码（公开根证书、无账号数据） |
-| `native-win/smb/` | 纯 Go SMB 助手（vendored softwarity/smbserver）与协议兼容修复 |
-| `native-win/desktop/` | Windows 桌面壳：WebView2、系统托盘、单实例、防火墙确认（含 vendor） |
-| `native-win/deploy/linux/` | Linux 构建脚本、systemd unit、安装脚本 |
-| `native-win/build/` | Windows 便携包构建、E2E/功能冒烟、工具引导脚本 |
-| `native-win/assets/` + `native-win/pengpai.ico` | 原创图标生成脚本、PNG/SVG、Windows 资源 `.syso` |
-| `native-win/src/web/` | 无外部依赖的 HTML/CSS/JS 重设计管理页面 |
+| `src/` | Go 1.23+ 原生管理后端（标准库 only），含内嵌重设计页面 |
+| `protocol/` | 适配 Windows/Linux 的原协议 Python 源码（公开根证书、无账号数据） |
+| `smb/` | 纯 Go SMB 助手（vendored softwarity/smbserver）与协议兼容修复 |
+| `desktop/` | Windows 桌面壳：WebView2、系统托盘、单实例、防火墙确认（含 vendor） |
+| `deploy/linux/` | Linux 构建脚本、systemd unit、安装脚本 |
+| `build/` | Windows 便携包构建、E2E/功能冒烟、工具引导脚本 |
+| `assets/` + `pengpai.ico` | 原创图标生成脚本、PNG/SVG、Windows 资源 `.syso` |
+| `src/web/` | 无外部依赖的 HTML/CSS/JS 重设计管理页面 |
 | `Dockerfile`、`docker-compose.yml`、`.dockerignore` | 仅 Linux 网页版的镜像与 Compose |
 | `DEPLOY-LINUX-DOCKER.md` | Docker/Linux 部署、持久化与 systemd 说明 |
+| `TROUBLESHOOT-WINDOWS-DISCOVERY.md` | Server 2022 有线/WiFi 发现排障、日志位置、端口/防火墙/AP 检查 |
+| `VERSION-1.45-SYNC.md` | 1.1.36→1.1.45 差异结论、已同步协议改动与未移植功能边界 |
 | `references/` | 用户提供的 1.1.36 与 1.1.45 原始 FPK 参考包（仅作对照/兼容研究，不属于构建输入；含第三方闭源内容） |
 
 ## 测试与验证
@@ -102,7 +109,7 @@ PENGPAI_SMB=off ./native-win/dist-linux/pengpai-web-linux-amd64 \
   HTTP 200 与完整重设计页面。`docker compose config` 校验通过；本机 Docker daemon
   当时未启动，因此实际 `docker build` 需在带 daemon 的机器上执行。
 - Git 仓库的**干净克隆**（只有提交内容、无预编译 EXE）已实际重新跑通
-  `native-win/build/build.ps1`：Go 后端、桌面壳、SMB 助手、图标/资源和 ZIP 全部生成成功。
+  `build/build.ps1`：Go 后端、桌面壳、SMB 助手、图标/资源和 ZIP 全部生成成功。
 
 ## 隐私与不包含内容
 
@@ -112,5 +119,5 @@ PENGPAI_SMB=off ./native-win/dist-linux/pengpai-web-linux-amd64 \
 除此之外**不包含**：恢复出的原始前端资产、用户真实备份、
 `%LOCALAPPDATA%\Pengpai` 数据、本机日志、账号/证书/签名密钥、临时工具缓存、生成的
 便携运行包或测试产物。原闭源二进制与第三方商标权利归各自权利人；详见
-[native-win/THIRD-PARTY-NOTICES.md](native-win/THIRD-PARTY-NOTICES.md) 及各组件内的
+[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) 及各组件内的
 `LICENSE` 文件。请只在可信局域网内使用管理/备份功能，不要把管理页面映射到公网。

@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024" role="img" aria-labelledby="pp-title pp-desc">
+  <title id="pp-title">澎湃备份 (Pengpai Backup)</title>
+  <desc id="pp-desc">Original Pengpai Backup mark: a bold white cloud with a coral upward backup arrow on a deep-teal-to-emerald rounded tile with soft ripples.</desc>
+  <metadata>
+    Original artwork created for Pengpai Backup. Vector counterpart of
+    pengpai.ico and assets/pengpai-256.png; no third-party
+    logos, trademarks or fonts are used in the mark.
+  </metadata>
+  <defs>
+    <!-- Tile gradient: ink-teal -> brand teal -> emerald, top-left to bottom-right -->
+    <linearGradient id="pp-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0B3531"/>
+      <stop offset="0.5" stop-color="#0F766E"/>
+      <stop offset="1" stop-color="#10B981"/>
+    </linearGradient>
+    <radialGradient id="pp-glow" gradientUnits="userSpaceOnUse" cx="307.2" cy="122.88" r="634.88">
+      <stop offset="0" stop-color="#40E0C4" stop-opacity="0.24"/>
+      <stop offset="0.25" stop-color="#40E0C4" stop-opacity="0.203"/>
+      <stop offset="0.5" stop-color="#40E0C4" stop-opacity="0.12"/>
+      <stop offset="0.75" stop-color="#40E0C4" stop-opacity="0.038"/>
+      <stop offset="1" stop-color="#40E0C4" stop-opacity="0"/>
+    </radialGradient>
+    <!-- userSpaceOnUse keeps the shared cloud gradient seamless across the merged shapes -->
+    <linearGradient id="pp-cloud" gradientUnits="userSpaceOnUse" x1="0" y1="252" x2="0" y2="756">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#E6F6EF"/>
+    </linearGradient>
+    <linearGradient id="pp-arrow" gradientUnits="userSpaceOnUse" x1="0" y1="364" x2="0" y2="744">
+      <stop offset="0" stop-color="#FF8E6E"/>
+      <stop offset="1" stop-color="#F15D47"/>
+    </linearGradient>
+    <clipPath id="pp-tile-clip">
+      <rect x="44" y="38" width="936" height="930" rx="220"/>
+    </clipPath>
+    <clipPath id="pp-cloud-clip">
+      <rect x="182" y="524" width="650" height="232" rx="116"/>
+      <circle cx="330" cy="554" r="142"/>
+      <circle cx="490" cy="444" r="192"/>
+      <circle cx="692" cy="562" r="150"/>
+    </clipPath>
+    <filter id="pp-tile-shadow" x="-20%" y="-20%" width="140%" height="150%" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="20" stdDeviation="22" flood-color="#021210" flood-opacity="0.40"/>
+    </filter>
+    <filter id="pp-cloud-shadow" x="-15%" y="-20%" width="130%" height="150%" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="26" stdDeviation="24" flood-color="#031E1B" flood-opacity="0.38"/>
+    </filter>
+    <filter id="pp-arrow-shadow" x="-20%" y="-20%" width="140%" height="160%" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="9" stdDeviation="9" flood-color="#7A2E18" flood-opacity="0.32"/>
+    </filter>
+  </defs>
+
+  <!-- Rounded-square tile -->
+  <rect x="44" y="38" width="936" height="930" rx="220" fill="url(#pp-bg)" filter="url(#pp-tile-shadow)"/>
+
+  <!-- Tile interior: glow, surging ripples (澎湃), inner rim highlight -->
+  <g clip-path="url(#pp-tile-clip)">
+    <circle cx="307.2" cy="122.88" r="634.88" fill="url(#pp-glow)"/>
+    <g fill="none" stroke="#F6F3EA" stroke-opacity="0.118" stroke-width="9">
+      <circle cx="1010" cy="1010" r="306"/>
+      <circle cx="1010" cy="1010" r="404"/>
+      <circle cx="1010" cy="1010" r="502"/>
+      <circle cx="1010" cy="1010" r="600"/>
+    </g>
+    <rect x="55" y="49" width="914" height="908" rx="209" fill="none" stroke="#FFFFFF" stroke-opacity="0.133" stroke-width="5"/>
+  </g>
+
+  <!-- White cloud: one capsule + three lobes, unified by a shared gradient -->
+  <g fill="url(#pp-cloud)" filter="url(#pp-cloud-shadow)">
+    <rect x="182" y="524" width="650" height="232" rx="116"/>
+    <circle cx="330" cy="554" r="142"/>
+    <circle cx="490" cy="444" r="192"/>
+    <circle cx="692" cy="562" r="150"/>
+  </g>
+
+  <!-- Coral upload arrow. The outline is the rounded-corner polygon used by the
+       PNG/ICO renderer (quadratic corners at every vertex, clockwise from tip). -->
+  <g clip-path="url(#pp-cloud-clip)">
+    <path d="M534.78 423.24 L639.9 539.73 Q660 562 630 562 L582 562 Q566 562 566 578 L566 688 Q566 716 538 716 L486 716 Q458 716 458 688 L458 578 Q458 562 442 562 L394 562 Q364 562 384.1 539.73 L489.22 423.24 Q512 398 534.78 423.24 Z"
+          fill="#F9735B" filter="url(#pp-arrow-shadow)"/>
+  </g>
+  <path d="M534.78 423.24 L639.9 539.73 Q660 562 630 562 L582 562 Q566 562 566 578 L566 688 Q566 716 538 716 L486 716 Q458 716 458 688 L458 578 Q458 562 442 562 L394 562 Q364 562 384.1 539.73 L489.22 423.24 Q512 398 534.78 423.24 Z"
+        fill="url(#pp-arrow)"/>
+</svg>

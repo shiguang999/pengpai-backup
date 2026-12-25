@@ -1,13 +1,29 @@
-# This workspace contains the original closed-source FPK, recovered assets,
-# user backups and local diagnostics. The public repository is a whitelist of
-# the clean-room native port and its deployment files only.
-/*
-!/.gitignore
-!/.gitattributes
-!/.dockerignore
-!/Dockerfile
-!/docker-compose.yml
-!/README.md
-!/DEPLOY-LINUX-DOCKER.md
-!/native-win/
-!/references/
+# Generated release artifacts and local-only binaries
+/dist/
+/dist-linux/
+/work/
+/smbgo/
+/src/*.exe
+/src/*.test
+/desktop/*.exe
+/smb/bin/
+/smb/*.exe
+/smb/tests/results.json
+
+# Additional reference archives not part of the initial requested commit set
+/references/pengpai.feinius-1.1.zip
+/references/te-xiaoniu-iphone-backup-1.0.zip
+
+# Python / runtime noise
+**/__pycache__/
+*.pyc
+*.pyo
+*.pytest_cache/
+*.log
+*.tmp
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

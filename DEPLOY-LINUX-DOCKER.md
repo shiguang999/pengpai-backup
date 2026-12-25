@@ -48,7 +48,7 @@ docker compose down -v            # 停止并删除数据卷（会清空容器�
 
 根目录 `Dockerfile` 为多阶段构建：
 
-1. `golang:1.27-bookworm` 中把 `native-win/src` 交叉编译为 Linux 静态 Go 程序
+1. `golang:1.27-bookworm` 中把 `src` 交叉编译为 Linux 静态 Go 程序
    `pengpai-web`（`CGO_ENABLED=0`）；
 2. `debian:bookworm-slim` 中只安装运行所需的最小包，以非 root 用户 `pengpai`
    运行，根文件系统只读，只开放 `/data` 数据卷和 `/tmp`。
@@ -64,15 +64,15 @@ docker compose down -v            # 停止并删除数据卷（会清空容器�
 Linux 主机需要 Go >= 1.23（本项目使用 Go 1.27 验证；没有第三方 Go 依赖）：
 
 ```bash
-./native-win/deploy/linux/build-linux.sh
+./deploy/linux/build-linux.sh
 ```
 
-默认输出：`native-win/dist-linux/pengpai-web-linux-amd64`。也可以在 Windows 上交叉
+默认输出：`dist-linux/pengpai-web-linux-amd64`。也可以在 Windows 上交叉
 编译得到同一个 Linux 文件：
 
 ```powershell
 $env:CGO_ENABLED='0'; $env:GOOS='linux'; $env:GOARCH='amd64'
-Push-Location native-win\src
+Push-Location src
 go build -trimpath -buildvcs=false -ldflags="-s -w" -o ..\dist-linux\pengpai-web-linux-amd64 .
 Pop-Location
 ```
@@ -100,7 +100,7 @@ PENGPAI_SMB=off ./pengpai-web-linux-amd64 \
 运行在 `127.0.0.1:8080`：
 
 ```bash
-sudo ./native-win/deploy/linux/install-linux.sh
+sudo ./deploy/linux/install-linux.sh
 ```
 
 脚本会：
@@ -113,10 +113,10 @@ sudo ./native-win/deploy/linux/install-linux.sh
 
 ```bash
 sudo PENGPAI_BIN=/path/to/pengpai-web-linux-amd64 \
-  ./native-win/deploy/linux/install-linux.sh
+  ./deploy/linux/install-linux.sh
 ```
 
-或先运行构建脚本，再 `sudo SKIP_BUILD=1 ./native-win/deploy/linux/install-linux.sh`。
+或先运行构建脚本，再 `sudo SKIP_BUILD=1 ./deploy/linux/install-linux.sh`。
 
 常用命令：
 

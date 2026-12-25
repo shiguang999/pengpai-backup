@@ -10,8 +10,8 @@
 FROM --platform=$BUILDPLATFORM golang:1.27-bookworm AS builder
 
 ARG TARGETARCH=amd64
-WORKDIR /build/native-win
-COPY native-win/src ./src
+WORKDIR /build
+COPY src ./src
 
 RUN cd src && \
     CGO_ENABLED=0 GOOS=linux GOARCH="${TARGETARCH}" \

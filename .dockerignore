@@ -1,5 +1,4 @@
 # Only the Go backend sources are needed inside the image build context.
 **
-!native-win/
-!native-win/src/
-!native-win/src/**
+!src/
+!src/**
