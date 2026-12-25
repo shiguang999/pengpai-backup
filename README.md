@@ -85,6 +85,7 @@ PENGPAI_SMB=off ./native-win/dist-linux/pengpai-web-linux-amd64 \
 | `native-win/src/web/` | 无外部依赖的 HTML/CSS/JS 重设计管理页面 |
 | `Dockerfile`、`docker-compose.yml`、`.dockerignore` | 仅 Linux 网页版的镜像与 Compose |
 | `DEPLOY-LINUX-DOCKER.md` | Docker/Linux 部署、持久化与 systemd 说明 |
+| `references/` | 用户提供的 1.1.36 与 1.1.45 原始 FPK 参考包（仅作对照/兼容研究，不属于构建输入；含第三方闭源内容） |
 
 ## 测试与验证
 
@@ -106,7 +107,9 @@ PENGPAI_SMB=off ./native-win/dist-linux/pengpai-web-linux-amd64 \
 ## 隐私与不包含内容
 
 本仓库只提交可为 Windows/Linux 重新构建的洁净室源码、构建/部署脚本、文档、图标和
-第三方许可。**不包含**：原始 FPK、闭源 Go ELF、恢复出的原始前端资产、用户真实备份、
+第三方许可。源码部分**不依赖、也不包含**原始 FPK 或闭源 Go ELF；`references/` 下单独
+归档的两个原始 ZIP 是用户明确要求保留的对照参考包，仅供兼容性研究，不参与构建。
+除此之外**不包含**：恢复出的原始前端资产、用户真实备份、
 `%LOCALAPPDATA%\Pengpai` 数据、本机日志、账号/证书/签名密钥、临时工具缓存、生成的
 便携运行包或测试产物。原闭源二进制与第三方商标权利归各自权利人；详见
 [native-win/THIRD-PARTY-NOTICES.md](native-win/THIRD-PARTY-NOTICES.md) 及各组件内的
