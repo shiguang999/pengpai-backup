@@ -96,8 +96,12 @@ PENGPAI_SMB=off ./native-win/dist-linux/pengpai-web-linux-amd64 \
   与浏览器快捷键导航已关闭，不会出现左右回退箭头。
 - 真实用户 UAC 批准后三条防火墙定向规则创建并逐项校验；真实账号默认设备名更新为
   当前电脑名；现有真实备份 11 文件哈希未变。
-- 真实手机完成一次跨设备还原；Linux Go 后端（管理网页版）已用 `GOOS=linux` 交叉
-  编译通过。完整的 Docker 容器构建需在带 Docker daemon 的机器上执行。
+- 真实手机完成一次跨设备还原；Linux Go 后端（管理网页版）已交叉编译并在 Ubuntu
+  24.04 WSL2 中实际运行：`/healthz` 返回 `os=linux`，`/app/pengpai-yueqihe/` 返回
+  HTTP 200 与完整重设计页面。`docker compose config` 校验通过；本机 Docker daemon
+  当时未启动，因此实际 `docker build` 需在带 daemon 的机器上执行。
+- Git 仓库的**干净克隆**（只有提交内容、无预编译 EXE）已实际重新跑通
+  `native-win/build/build.ps1`：Go 后端、桌面壳、SMB 助手、图标/资源和 ZIP 全部生成成功。
 
 ## 隐私与不包含内容
 

@@ -151,3 +151,13 @@ sudo rm -rf /opt/pengpai-backup
     busybox tar czf /backup/pengpai-data.tgz -C /data .
   ```
   卷名前缀可能与你的 Compose 项目名有关，用 `docker volume ls` 确认。
+
+## 本机验证记录
+
+- Linux Go 二进制由 Windows 上 `CGO_ENABLED=0 GOOS=linux GOARCH=amd64` 交叉编译；
+- 在 Ubuntu 24.04 WSL2 实际启动（受测时 WSL 的 8080 被其他进程占用，因此测试参数
+  使用回环端口 18080）：`/healthz` 返回 `"os":"linux"`、`/app/pengpai-yueqihe/`
+  返回 HTTP 200（61,351 字节 HTML，包含新界面标题/导航），`capabilities` API 正常，
+  测试进程已优雅结束；
+- `docker compose config --quiet` 解析通过；Docker Desktop daemon 当时未运行，所以
+  `docker build` 没有在本机实际执行，首次构建需 Docker 可用并联网拉取基础镜像。
