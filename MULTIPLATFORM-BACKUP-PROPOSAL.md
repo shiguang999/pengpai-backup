@@ -1,5 +1,10 @@
 # 多端备份（Apple / 小米 / 鸿蒙）产品设计、嵌入方案与可行性
 
+> **native.8 落地状态**：在 native.7 基础上，真实 UI 已改为小米/Apple 平台工作区（顶部
+> tabs 归并登录、云设备、文件、回收站、还原等）；统一备份根目录自动生成
+> `pengpaiback\<设备名>` 与 `apple\<设备名>` 别名；WebView2 默认软件渲染把实测内存从
+> 约138MB降到约91–94MB。Apple 官方 Mobile Device Support 已在开发机安装，状态 ready。
+>
 > **native.7 落地状态**：本文的多端概览/设备/Apple/鸿蒙评估设计已集成进真实 `src/web`
 > 应用；Apple **USB MVP 适配器已实现**（Go + 上游 idevicebackup2，多台 UDID、增量/
 > 完整备份、历史/进度/错误，尚待真机验收；不含加密/还原/内容浏览/Wi-Fi）；

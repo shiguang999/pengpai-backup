@@ -115,12 +115,27 @@ func run(args []string, stdout, stderr io.Writer) int {
 	defaultRoot := filepath.Join(cfg.ShareDir, "Backup")
 	resolution := resolveStartupBackupRoot(savedRoot, defaultRoot, cfg.DataDir, cfg.ProtocolDataDir, appLog)
 	cfg.BackupRoot = resolution.Root
+	cfg.XiaomiRoot = resolution.Layout.XiaomiRoot
+	cfg.AppleRoot = resolution.Layout.AppleRoot
 	cfg.uiSettings = prefs
 	if resolution.Fallback {
 		cfg.backupRootWarning = resolution.Warning
+	} else if resolution.Warning != "" {
+		cfg.backupRootWarning = resolution.Warning
+	}
+	// Persist the unified base path: migrate native.7 child roots such as
+	// E:\Pengpai\pengpaiback to their parent E:\Pengpai, and rewrite saved
+	// location entries the same way so they do not become duplicates. A fresh
+	// install (no saved root) keeps an empty backupRoot and uses the default.
+	if resolution.Fallback || (strings.TrimSpace(savedRoot) != "" && !sameBackupPath(savedRoot, resolution.Root)) {
 		if serr := prefs.SetBackupRoot(resolution.Root); serr != nil {
-			appLog.Warnf("preferences: cannot persist fallback backup root: %v", serr)
+			appLog.Warnf("preferences: cannot persist unified backup base: %v", serr)
 		}
+	}
+	if serr := prefs.MigrateBackupLocations(func(p string) string {
+		return basePathForStoredLocation(p, cfg.ShareDir)
+	}); serr != nil {
+		appLog.Warnf("preferences: cannot rewrite legacy backup locations: %v", serr)
 	}
 	appLog.Infof("preferences: displayName=%q backupRoot=%q defaultBackupRoot=%q custom=%v fallback=%v webEnabled=%v", prefs.DisplayName(), cfg.BackupRoot, defaultRoot, resolution.Custom, resolution.Fallback, prefs.WebEnabled())
 	if cfg.Desktop {
@@ -134,17 +149,19 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "%s: cannot create share directory %q: %v\n", appName, cfg.ShareDir, err)
 		return 1
 	}
-	storage, err := NewStorageForBackupRoot(cfg.DataDir, cfg.BackupRoot, appLog)
+	storage, err := NewStorageWithLayout(cfg.DataDir, resolution.Layout, appLog)
 	if err != nil {
 		appLog.Errorf("startup: storage: %v", err)
 		fmt.Fprintf(stderr, "%s: storage initialization failed: %v\n", appName, err)
 		return 1
 	}
-	// Force the initial selection to the configured root's basename and make
-	// sure the managed directory (and its .guicang-devices marker) exists.
-	if _, serr := storage.Select(filepath.Base(cfg.BackupRoot), true); serr != nil {
-		appLog.Warnf("storage: cannot select configured backup root %q: %v", cfg.BackupRoot, serr)
+	// Force the initial selection to the configured Xiaomi root and make sure
+	// the managed directory (and its .guicang-devices marker) exists.
+	if _, serr := storage.Select(storage.ConfiguredRel(), true); serr != nil {
+		appLog.Warnf("storage: cannot select configured backup root %q: %v", resolution.Layout.XiaomiRoot, serr)
 	}
+	// Recreate friendly device directories from existing canonical backups.
+	storage.SyncFriendlyAliases()
 
 	// Start the optional unprivileged SMB helper before the protocol manager is
 	// created, so its private storage-runtime.json can be handed to ui_bridge.
@@ -160,7 +177,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 			appLog.Warnf("smb: cannot export PENGPAI_SMB_PROBE_EXE: %v", err)
 		}
 		if storage.SelectedRel() == "" {
-			if _, err := storage.Select(filepath.Base(cfg.BackupRoot), true); err != nil {
+			if _, err := storage.Select(storage.ConfiguredRel(), true); err != nil {
 				appLog.Warnf("smb: cannot preselect managed backup directory: %v", err)
 			}
 		}
@@ -213,7 +230,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 
 	// Startup self-checks (non-fatal, logged for diagnostics).
 	info := sess.ProtocolInfo()
-	appLog.Infof("self-check dataDirWritable=%v shareDirWritable=%v shareReal=%q selected=%q", dirWritable(cfg.DataDir), dirWritable(cfg.ShareDir), storage.ShareDir(), storage.SelectedRel())
+	appLog.Infof("self-check dataDirWritable=%v shareDirWritable=%v baseRoot=%q xiaomiRoot=%q appleRoot=%q selected=%q", dirWritable(cfg.DataDir), dirWritable(cfg.ShareDir), resolution.Layout.BaseRoot, resolution.Layout.XiaomiRoot, resolution.Layout.AppleRoot, storage.SelectedRel())
 	appLog.Infof("self-check protocol available=%v python=%q pythonSource=%q embedded=%v protocolDir=%q script=%q protocolDataDir=%q publicRoot=%q pydeps=%d", info.Available, info.Python, info.PythonSource, info.Embedded, info.ProtocolDir, info.Script, info.DataDir, info.PublicRoot, len(info.Pydeps))
 	for _, w := range info.Warnings {
 		appLog.Warnf("self-check protocol warning: %s", w)

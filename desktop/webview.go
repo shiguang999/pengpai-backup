@@ -48,6 +48,10 @@ func newWebView(hwnd windows.HWND, userDataDir string, debug bool) (*WebView, er
 	// The management UI uses the clipboard for copy buttons.
 	c.SetPermission(edge.CoreWebView2PermissionKindClipboardRead, edge.CoreWebView2PermissionStateAllow)
 
+	// Apply the memory-saving browser switches through the documented WebView2
+	// environment variable only while the environment is being created.
+	restoreArgs := applyWebViewBrowserArguments()
+	defer restoreArgs()
 	if err := c.EmbedErr(uintptr(hwnd)); err != nil {
 		return nil, err
 	}

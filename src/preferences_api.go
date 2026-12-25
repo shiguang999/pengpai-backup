@@ -73,38 +73,34 @@ type backupLocationDeleteResponse struct {
 
 // --- App helpers ------------------------------------------------------------
 
-// defaultBackupRootPath is the legacy default root: <shareDir>\Backup, which
-// is also where native.5 kept phone backups.
+// defaultBackupRootPath is the default BASE backup folder: the share dir. The
+// canonical platform roots live below it (pengpaiback / apple). The legacy
+// <shareDir>\Backup path is only used by startup upgrade resolution.
 func (a *App) defaultBackupRootPath() string {
 	share := a.cfg.ShareDir
 	if strings.TrimSpace(share) == "" {
 		share = filepath.Join(a.cfg.DataDir, "share")
 	}
-	return filepath.Join(share, "Backup")
+	return filepath.Clean(share)
 }
 
-// desiredBackupRootPath is the configured root that becomes active on the next
-// start: desktop.backupRoot from ui-settings.json, or the default when unset.
+// desiredBackupRootPath is the configured BASE folder that becomes active on
+// the next start: desktop.backupRoot from ui-settings.json reinterpreted as a
+// base (native.7 child roots map to their parent), or the default when unset.
 func (a *App) desiredBackupRootPath() string {
 	if p := strings.TrimSpace(a.settings.BackupRoot()); p != "" {
-		if c, err := normalizeBackupRootPath(p); err == nil {
-			return c
-		}
-		return filepath.Clean(p)
+		return basePathForStoredLocation(p, a.cfg.ShareDir)
 	}
 	return a.defaultBackupRootPath()
 }
 
-// activeBackupRootPath is the root storage currently serves (it only changes
-// on restart after a backup-location switch).
+// activeBackupRootPath is the base folder storage currently serves (it only
+// changes on restart after a backup-location switch).
 func (a *App) activeBackupRootPath() string {
 	if a.storage == nil {
 		return ""
 	}
-	if root, err := a.storage.SelectedRoot(); err == nil && root != "" {
-		return root
-	}
-	return ""
+	return a.storage.BaseRoot()
 }
 
 func (a *App) restartRequiredNow() bool {
@@ -185,6 +181,14 @@ func (a *App) backupLocationsView() backupLocationsView {
 		entries = append(entries, loc)
 	}
 	for _, loc := range saved {
+		// Reinterpret persisted paths as base folders (native.7 saved the Xiaomi
+		// child root); duplicates that collapse onto the same base are dropped.
+		base := basePathForStoredLocation(loc.Path, a.cfg.ShareDir)
+		if base == "" {
+			continue
+		}
+		loc.Path = base
+		loc.ID = locationID(base)
 		add(loc)
 	}
 	add(desktopLocation{ID: locationID(def), Path: def, Label: defaultLocationLabel})
@@ -259,7 +263,10 @@ func (a *App) backupLocationsView() backupLocationsView {
 
 func (a *App) savedLocationByID(id string) (desktopLocation, bool) {
 	for _, loc := range a.settings.Locations() {
-		if loc.ID == id {
+		base := basePathForStoredLocation(loc.Path, a.cfg.ShareDir)
+		if locationID(base) == id {
+			loc.Path = base
+			loc.ID = id
 			return loc, true
 		}
 	}
@@ -288,6 +295,100 @@ func (a *App) migrationWouldCopy(target string) bool {
 	return !isSameOrAncestorPath(source, target) && !isSameOrAncestorPath(target, source)
 }
 
+// migrateBackupsToTarget implements "migrate" for the unified layout: the
+// canonical Xiaomi tree is copied into <target>\pengpaiback and the canonical
+// Apple tree into <target>\apple. The source is never modified or removed.
+// Owned friendly-alias links are skipped (they are recreated at the target on
+// restart) so junction/symlink targets are not duplicated. Unknown links still
+// make the migration fail safely.
+func (a *App) migrateBackupsToTarget(target string) (*migrationResult, error) {
+	source := a.migrationSource()
+	if source == "" {
+		return &migrationResult{Source: "", Target: target, Verified: true}, nil
+	}
+	if sameBackupPath(source, target) {
+		return nil, nil
+	}
+	var srcLayout backupLayout
+	if a.storage != nil && sameBackupPath(a.storage.BaseRoot(), source) {
+		srcLayout = a.storage.EffectiveLayout()
+	} else {
+		l, derr := deriveBackupLayout(source)
+		if derr != nil {
+			return nil, derr
+		}
+		if sameBackupPath(source, a.defaultBackupRootPath()) && hasDevices(filepath.Join(source, "Backup")) {
+			l = layoutForUpgradeDefault(source)
+		}
+		srcLayout = l
+	}
+	dstLayout, derr := deriveBackupLayout(target)
+	if derr != nil {
+		return nil, derr
+	}
+	res := &migrationResult{Source: source, Target: target, Verified: true}
+	add := func(r *migrationResult) {
+		if r == nil {
+			return
+		}
+		res.Files += r.Files
+		res.Dirs += r.Dirs
+		res.Bytes += r.Bytes
+	}
+	// Xiaomi canonical tree -> <target>\pengpaiback.
+	if info, lerr := os.Lstat(srcLayout.XiaomiRoot); lerr == nil && info.IsDir() && !isLinkOrReparse(info) {
+		if merr := os.MkdirAll(dstLayout.XiaomiRoot, 0o755); merr != nil {
+			return nil, fmt.Errorf("创建目标 Xiaomi 目录失败：%w", merr)
+		}
+		devicesArea := filepath.Join(srcLayout.XiaomiRoot, devicesDirName)
+		r, merr := migrateBackupTreeSkipping(srcLayout.XiaomiRoot, dstLayout.XiaomiRoot, func(name string, info os.FileInfo) bool {
+			p := filepath.Join(srcLayout.XiaomiRoot, name)
+			if isLinkOrReparse(info) {
+				if t, ok := readAliasTarget(p); ok && isOwnedAliasTarget(t, devicesArea, nil) {
+					return true // friendly alias link: recreated on restart
+				}
+			}
+			// Legacy base where Apple lived inside <xiaomiRoot>\apple: that tree
+			// is migrated separately to <target>\apple, never nested under pengpaiback.
+			if name == appleDirName && sameBackupPath(srcLayout.AppleRoot, filepath.Join(srcLayout.XiaomiRoot, appleDirName)) && !sameBackupPath(srcLayout.AppleRoot, dstLayout.AppleRoot) {
+				return true
+			}
+			return false
+		})
+		if merr != nil {
+			return nil, merr
+		}
+		add(r)
+	}
+	// Apple canonical tree -> <target>\apple.
+	if srcLayout.AppleRoot != "" && !sameBackupPath(srcLayout.AppleRoot, dstLayout.AppleRoot) {
+		if info, lerr := os.Lstat(srcLayout.AppleRoot); lerr == nil && info.IsDir() && !isLinkOrReparse(info) {
+			if merr := os.MkdirAll(dstLayout.AppleRoot, 0o755); merr != nil {
+				return nil, fmt.Errorf("创建目标 Apple 目录失败：%w", merr)
+			}
+			r, merr := migrateBackupTreeSkipping(srcLayout.AppleRoot, dstLayout.AppleRoot, func(name string, info os.FileInfo) bool {
+				if !isLinkOrReparse(info) {
+					return false
+				}
+				t, ok := readAliasTarget(filepath.Join(srcLayout.AppleRoot, name))
+				if !ok {
+					return false
+				}
+				rel, rerr := filepath.Rel(srcLayout.AppleRoot, t)
+				return rerr == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) &&
+					!strings.ContainsRune(rel, filepath.Separator) && validAppleUDID(rel)
+			})
+			if merr != nil {
+				return nil, merr
+			}
+			add(r)
+		}
+	}
+	// Make sure the target base exposes the full unified layout.
+	_, _ = ensureLayoutDirs(dstLayout)
+	return res, nil
+}
+
 // backupActivityBlocking reports whether changing the backup location now could
 // disrupt a live transfer: a running protocol session or an active restore share.
 func (a *App) backupActivityBlocking() (bool, string) {
@@ -308,10 +409,17 @@ func (a *App) validateBackupTarget(raw string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := validateBackupTargetAgainst(clean, a.cfg.DataDir, a.cfg.ProtocolDataDir); err != nil {
+	// Paths are base folders. A native.7 child root (<base>\pengpaiback or
+	// <base>\apple) or the old default <share>\Backup is reinterpreted as its
+	// base so the UI never stores a platform child as the configured base.
+	base := basePathForStoredLocation(clean, a.cfg.ShareDir)
+	if base == "" {
+		base = clean
+	}
+	if err := validateBackupTargetAgainst(base, a.cfg.DataDir, a.cfg.ProtocolDataDir); err != nil {
 		return "", err
 	}
-	return clean, nil
+	return base, nil
 }
 
 func backupPathErrStatus(err error) (int, string, string) {
@@ -364,6 +472,9 @@ func (a *App) routePreferencesAPI(w http.ResponseWriter, r *http.Request, sub st
 		default:
 			a.allow(w, r, http.MethodGet, http.MethodPost)
 		}
+		return true
+	case "storage/layout":
+		a.handleStorageLayout(w, r)
 		return true
 	case "backup-locations/pick-folder":
 		if !a.allow(w, r, http.MethodPost) || !a.checkWrite(w, r) {
@@ -569,7 +680,7 @@ func (a *App) handleBackupLocationAdd(w http.ResponseWriter, r *http.Request) {
 			// Switching back to the root that is already serving: nothing to copy.
 			migrated = nil
 		default:
-			res, merr := migrateBackupTree(source, target)
+			res, merr := a.migrateBackupsToTarget(target)
 			if merr != nil {
 				st, code := migrationErrorStatus(merr)
 				a.writeError(w, st, code, merr.Error())

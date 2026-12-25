@@ -68,22 +68,29 @@
   const PAGE_META = {
     overview: ['多端概览', '小米、Apple 与鸿蒙，一个本地备份空间'],
     devices: ['全部设备', '按平台查看所有真实设备与备份状态'],
-    records: ['小米备份', '小米设备的备份记录；按设备与时间浏览本机上的备份'],
-    apple: ['Apple 备份', '通过本机 Apple 备份组件管理 iPhone 与真实备份记录'],
+    records: ['小米备份', '一个工作区管理小米设备的备份、文件、回收站、还原、云设备与登录'],
+    apple: ['Apple 备份', 'iPhone 本机 USB 备份：设备、备份记录与工具状态'],
     harmony: ['鸿蒙接入', '可行性评估：先做文件导入，再评估系统全量备份'],
-    files: ['文件浏览', '只读查看备份目录中的文件'],
-    trash: ['回收站', '被移除的备份记录可在此还原或彻底清除'],
+    files: ['小米备份 · 文件浏览', '只读查看备份目录中的文件'],
+    trash: ['小米备份 · 回收站', '被移除的备份记录可在此还原或彻底清除'],
     retention: ['保留策略', '按份数保留最近的完整备份，旧备份移入回收站'],
     tasks: ['备份任务', '备份、校验、清理与还原任务的进度与结果'],
-    restore: ['跨设备还原', '通过只读共享把旧手机备份还原到新手机'],
-    cloud: ['云设备', '管理小米账号下的云端存储设备记录'],
-    locations: ['备份位置', '管理备份数据在本机的存放位置'],
+    restore: ['小米备份 · 跨设备还原', '通过只读共享把旧手机备份还原到新手机'],
+    cloud: ['小米备份 · 云设备', '管理小米账号下的云端存储设备记录'],
+    locations: ['备份位置与目录', '只需配置一个备份根目录；平台与设备目录自动生成'],
     settings: ['设备与 Web 服务', '设备显示名称与浏览器访问设置'],
-    storage: ['目录与设备', '在共享根目录下选择备份子目录并查看设备'],
-    session: ['小米登录', '扫码授权并查看协议会话状态'],
+    storage: ['备份位置与目录', '原「目录与设备」已合并到备份位置'],
+    session: ['小米备份 · 小米登录', '扫码授权并查看协议会话状态'],
     logs: ['运行日志', '查看后端与协议运行诊断']
   };
   const TAB_NAMES = Object.keys(PAGE_META);
+  // Xiaomi's legacy top-level pages (records/files/trash/restore/cloud/session)
+  // now live as tabs inside one Xiaomi workspace. `storage` is folded into the
+  // merged `locations` page. Both stay callable via showTab for compatibility.
+  const XIAOMI_WORKSPACE_TABS = ['records', 'files', 'trash', 'restore', 'cloud', 'session'];
+  const APPLE_WORKSPACE_TABS = ['devices', 'records', 'tools'];
+  const TAB_ALIASES = { xiaomi: 'records', storage: 'locations' };
+  function navKeyFor(name) { return XIAOMI_WORKSPACE_TABS.includes(name) ? 'xiaomi' : name; }
   const DEFAULT_WEB_URL = 'http://127.0.0.1:8080/app/pengpai-yueqihe/';
   const LOCATION_POLL_MS = 1500;
   const LOCATION_WAIT_LIMIT_MS = 90000;
@@ -111,7 +118,9 @@
     platforms: null, platformsLoaded: false, platformsError: null,
     apple: null, appleLoaded: false, appleLoading: false, appleError: null, appleBusy: {}, appleNextProbeAt: 0,
     xiaomiDevices: null, xiaomiDevicesLoaded: false, xiaomiDevicesError: null,
-    platformFilter: 'all', pendingRecordDevice: null,
+    platformFilter: 'all', pendingRecordDevice: null, xiaomiDeviceFilter: '',
+    appleTab: 'devices', pendingAppleTab: null, appleHistoryDevice: '',
+    storageLayout: null, storageLayoutLoaded: false, storageLayoutLoading: false, storageLayoutError: null,
     tab: 'overview', filePath: '.', pending: null, sse: null, loading: {}, tickCount: 0
   };
 
@@ -315,15 +324,28 @@
 
   // ---------------------------------------------------------------- tabs
   function showTab(name) {
-    if (!TAB_NAMES.includes(name)) name = 'overview';
+    name = TAB_ALIASES[name] || name;
+    if (!TAB_NAMES.includes(name) || name === 'storage') name = 'overview';
+    const prevTab = state.tab;
     state.tab = name;
+    const navKey = navKeyFor(name);
     $$('.nav-item[data-tab]').forEach((b) => {
-      const active = b.dataset.tab === name;
+      const active = b.dataset.tab === navKey;
       b.classList.toggle('is-active', active);
       if (active) b.setAttribute('aria-current', 'page');
       else b.removeAttribute('aria-current');
     });
+    const inXiaomi = XIAOMI_WORKSPACE_TABS.includes(name);
+    const ws = document.getElementById('xiaomi-workspace');
+    if (ws) ws.hidden = !inXiaomi;
     $$('.panel').forEach((p) => p.classList.toggle('is-active', p.dataset.panel === name));
+    if (name === 'apple') {
+      let wanted = null;
+      if (state.pendingAppleTab) { wanted = state.pendingAppleTab; state.pendingAppleTab = null; }
+      else if (prevTab !== 'apple') wanted = 'devices';
+      if (wanted && APPLE_WORKSPACE_TABS.includes(wanted)) state.appleTab = wanted;
+      applyAppleTabUi();
+    }
     const meta = PAGE_META[name] || PAGE_META.overview;
     setText('page-title', meta[0]);
     setText('page-subtitle', meta[1]);
@@ -333,6 +355,8 @@
       if (document.documentElement) document.documentElement.scrollTop = 0;
       if (document.body) document.body.scrollTop = 0;
     } catch (err) { /* non-fatal */ }
+    if (inXiaomi) renderXiaomiWorkspace();
+    updateTopbarSessionPill();
     if (name === 'overview') { renderOverview(); refreshOverviewData({ forceApple: true }); }
     else if (name === 'devices') {
       renderDevicesPage();
@@ -346,15 +370,13 @@
       renderHarmonyMatrix();
       Promise.allSettled([loadPlatforms({ silent: true }), loadAppleStatus({ silent: true })]);
     }
-    else if (name === 'storage') {
-      applyStorageModeUi();
-      if (!state.locationsLoaded && !state.locationsUnsupported) loadBackupLocations({ silent: true });
-      loadStorage(); loadRecords();
-    }
     else if (name === 'records') {
       const pendingDevice = state.pendingRecordDevice;
       state.pendingRecordDevice = null;
-      loadRecords(pendingDevice !== null ? { device: pendingDevice } : undefined);
+      Promise.allSettled([
+        loadRecords(pendingDevice !== null ? { device: pendingDevice } : undefined),
+        loadXiaomiDevices()
+      ]);
     }
     else if (name === 'trash') loadTrash();
     else if (name === 'files') loadFiles(state.filePath);
@@ -374,7 +396,15 @@
       else renderCloudDevices();
     }
     else if (name === 'restore') loadRestoreShares();
-    else if (name === 'locations') { loadBackupLocations(); loadPreferences({ silent: true }); }
+    else if (name === 'locations') {
+      loadBackupLocations();
+      loadPreferences({ silent: true });
+      Promise.allSettled([
+        loadStorageLayout({ silent: true }),
+        loadStorage({ silent: true }),
+        loadRecords({ silent: true, ignoreFilters: true })
+      ]);
+    }
     else if (name === 'settings') loadPreferences();
   }
 
@@ -385,6 +415,7 @@
       state.capabilities = caps;
       if (caps.auth && caps.auth.csrfToken) state.csrf = caps.auth.csrfToken;
       if (caps.version) { setText('footer-version', caps.version); setText('about-version', caps.version); }
+      renderPlatformChrome();
     } catch (err) { /* non-fatal */ }
   }
   async function loadHealth() {
@@ -412,14 +443,16 @@
       if (err.status !== 401 && !opts.silent) toast(`读取存储信息失败：${err.message}`, 'error');
     } finally {
       renderOverviewIfVisible();
+      renderXiaomiWorkspace();
     }
   }
   function applyStorage(data) {
     if (!data) return;
     const selected = data.selected || '';
     const exists = !!data.selectedExists;
+    const rootShown = data.basePath || data.selectedPath || '';
     if (selected && exists) {
-      setPill('pill-storage', 'ok', `备份目录：${shortPath(data.selectedPath, 30)}`);
+      setPill('pill-storage', 'ok', `备份目录：${shortPath(rootShown, 30)}`);
     } else if (selected) {
       setPill('pill-storage', 'warn', '备份目录不可用');
     } else {
@@ -447,7 +480,7 @@
         : `容量来自 Windows 卷信息接口 GetDiskFreeSpaceExW（无需管理员权限）。当前统计路径：${cap.path || '—'}`;
     }
 
-    setText('selected-path', data.selectedPath || '尚未选择备份目录');
+    setText('selected-path', data.basePath || data.selectedPath || '尚未选择备份目录');
     setText('share-root', data.shareDir || '—');
     const badge = $('#selected-badge');
     if (badge) {
@@ -485,6 +518,7 @@
     renderStorageStats();
     renderStorageDevices();
     applyStorageModeUi();
+    renderStorageLayout();
     renderOverviewIfVisible();
   }
 
@@ -536,6 +570,178 @@
     if (candidateCard) candidateCard.hidden = managed;
   }
 
+  // ---------------------------------------------------------------- unified backup layout
+  // GET /api/v1/storage/layout is the source of truth for the derived tree:
+  // {baseRoot,xiaomiRoot,appleRoot,aliases:{xiaomi:[{name,path,target}],apple:[{name,path,udid,target}]},warnings}.
+  // When an older backend lacks the endpoint we still render a clearly-marked
+  // preview derived from the active backup root, never fake device aliases.
+  function normalizeStorageLayout(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const str = (v) => (v === null || v === undefined ? '' : String(v));
+    const aliasList = (v) => (Array.isArray(v) ? v : []).filter((x) => x && typeof x === 'object').map((x) => ({
+      name: str(x.name || x.deviceName || x.label || ''),
+      path: str(x.path || ''),
+      target: str(x.target || ''),
+      udid: str(x.udid || ''),
+      deviceDir: str(x.deviceDir || ''),
+      deviceId: str(x.deviceId || '')
+    }));
+    const aliases = raw.aliases && typeof raw.aliases === 'object' ? raw.aliases : {};
+    const warnings = [];
+    [raw.warnings, aliases.warnings].forEach((list) => {
+      if (Array.isArray(list)) list.forEach((w) => { if (w) warnings.push(String(w)); });
+    });
+    const layout = {
+      baseRoot: str(raw.baseRoot || raw.base || raw.root || ''),
+      xiaomiRoot: str(raw.xiaomiRoot || raw.xiaomi || ''),
+      appleRoot: str(raw.appleRoot || raw.apple || ''),
+      xiaomi: aliasList(aliases.xiaomi),
+      apple: aliasList(aliases.apple),
+      warnings: warnings,
+      legacyXiaomiRoot: raw.legacyXiaomiRoot === true,
+      generatedAt: str(raw.generatedAt || '')
+    };
+    if (!layout.baseRoot && !layout.xiaomiRoot && !layout.appleRoot) return null;
+    return layout;
+  }
+  async function loadStorageLayout(opts = {}) {
+    if (state.storageLayoutLoading && !opts.force) return;
+    state.storageLayoutLoading = true;
+    try {
+      const data = await api('storage/layout');
+      const norm = normalizeStorageLayout(data);
+      if (!norm) throw new Error('存储布局接口返回格式无法识别');
+      state.storageLayout = norm;
+      state.storageLayoutError = null;
+    } catch (err) {
+      if (err.status === 401) return;
+      state.storageLayoutError = err;
+    } finally {
+      state.storageLayoutLoading = false;
+      state.storageLayoutLoaded = true;
+      renderStorageLayout();
+    }
+  }
+  function layoutLooksWindows(p) {
+    const s = String(p || '');
+    return /^[A-Za-z]:[\\/]/.test(s) || s.includes('\\');
+  }
+  function layoutSep(p) { return layoutLooksWindows(p) ? '\\' : '/'; }
+  function layoutJoin(base, name) {
+    const s = String(base || '').replace(/[\\/]+$/, '');
+    return s + layoutSep(base) + String(name || '').replace(/^[\\/]+/, '');
+  }
+  function layoutBaseName(p) {
+    const parts = String(p || '').split(/[\\/]+/).filter(Boolean);
+    return parts.length ? parts[parts.length - 1] : '';
+  }
+  function layoutWithSep(p) {
+    const s = String(p || '');
+    if (!s) return '';
+    const sep = layoutSep(s);
+    return /[\\/]$/.test(s) ? s : s + sep;
+  }
+  function activeBackupBaseHint() {
+    if (state.storageLayout && state.storageLayout.baseRoot) return state.storageLayout.baseRoot;
+    const loc = state.locations || {};
+    return loc.currentActive || loc.desired || loc.current
+      || (state.prefs && (state.prefs.backupRootCurrent || state.prefs.backupRoot))
+      || (state.storage && (state.storage.basePath || state.storage.selectedPath))
+      || '';
+  }
+  function renderStorageLayout() {
+    const tree = document.getElementById('storage-layout-tree');
+    if (!tree) return;
+    const noteEl = document.getElementById('storage-layout-note');
+    const warnEl = document.getElementById('storage-layout-warnings');
+    const layout = state.storageLayout;
+    const err = state.storageLayoutError;
+    const setNote = (text) => { if (noteEl) noteEl.textContent = text; };
+    const setWarnings = (list) => {
+      if (!warnEl) return;
+      const items = (list || []).filter(Boolean).map(String);
+      warnEl.hidden = items.length === 0;
+      warnEl.innerHTML = items.map((w) => `<div>${esc(w)}</div>`).join('');
+    };
+    if (!layout && state.storageLayoutLoading && !state.storageLayoutLoaded) {
+      tree.innerHTML = '<p class="muted small">正在读取目录布局…</p>';
+      setWarnings([]);
+      setNote('正在读取统一目录布局…');
+      return;
+    }
+    const base = layout ? layout.baseRoot : activeBackupBaseHint();
+    if (!base) {
+      tree.innerHTML = `<div class="layout-empty"><span class="layout-empty-icon" aria-hidden="true">${icon('drive')}</span><div><b>尚未配置备份根目录</b><span>在上方填入一个根目录（例如 E:\\Pengpai\\）后，这里会展示自动创建的 pengpaiback 与 apple 目录。</span></div></div>`;
+      setWarnings(layout ? layout.warnings : []);
+      setNote('尚未配置备份根目录；配置后平台目录会自动创建，设备目录在首次备份后出现。');
+      return;
+    }
+    const sep = layoutSep(base);
+    const xRoot = layout && layout.xiaomiRoot ? layout.xiaomiRoot : layoutJoin(base, 'pengpaiback');
+    const aRoot = layout && layout.appleRoot ? layout.appleRoot : layoutJoin(base, 'apple');
+    const xiAliases = layout ? layout.xiaomi : [];
+    const apAliases = layout ? layout.apple : [];
+    const rows = [];
+    rows.push(`<div class="layout-row layout-row--base">
+      <span class="layout-branch" aria-hidden="true"></span>
+      <span class="layout-label"><code class="layout-dir layout-dir--base">${esc(layoutWithSep(base))}</code></span>
+      <span class="layout-tag layout-tag--root">备份根目录</span>
+    </div>`);
+    const platformRow = (branch, cls, dirName, fullPath, label, iconText) => `<div class="layout-row layout-row--platform ${cls}">
+      <span class="layout-branch" aria-hidden="true">${esc(branch)}</span>
+      <span class="layout-label"><code class="layout-dir">${esc(dirName + sep)}</code><span class="layout-full mono" title="${esc(fullPath)}">${esc(fullPath)}</span></span>
+      <span class="layout-tag layout-tag--${iconText}">${esc(label)}</span>
+    </div>`;
+    const aliasRows = (list, continuation, platform) => {
+      if (!list.length) {
+        return `<div class="layout-row layout-row--placeholder">
+          <span class="layout-branch" aria-hidden="true">${esc(continuation + '└─ ')}</span>
+          <span class="layout-label"><span class="layout-placeholder">完成首次备份后自动创建</span></span>
+        </div>`;
+      }
+      return list.map((a, i) => {
+        const name = a.name || a.deviceDir || a.udid || '设备';
+        const prefix = continuation + (i === list.length - 1 ? '└─ ' : '├─ ');
+        const targetBits = [];
+        if (platform === 'apple') {
+          if (a.udid) targetBits.push(`UDID ${a.udid}`);
+          if (a.target) targetBits.push(a.target);
+        } else {
+          if (a.target) targetBits.push(a.target);
+          else if (a.deviceDir) targetBits.push(a.deviceDir);
+        }
+        const targetText = targetBits.join(' · ');
+        const targetHtml = targetText ? `<span class="layout-target" title="指向规范备份目录：${esc(targetText)}">→ ${esc(targetText)}</span>` : '';
+        return `<div class="layout-row layout-row--alias" data-alias-platform="${esc(platform)}">
+          <span class="layout-branch" aria-hidden="true">${esc(prefix)}</span>
+          <span class="layout-label"><code class="layout-dir">${esc(name + sep)}</code>${targetHtml}</span>
+          <span class="layout-tag layout-tag--device">已发现设备</span>
+        </div>`;
+      }).join('');
+    };
+    rows.push(platformRow('├─ ', 'layout-row--xiaomi', layoutBaseName(xRoot) || 'pengpaiback', xRoot, '小米备份', 'xiaomi'));
+    rows.push(aliasRows(xiAliases, '│  ', 'xiaomi'));
+    rows.push(platformRow('└─ ', 'layout-row--apple', layoutBaseName(aRoot) || 'apple', aRoot, 'Apple 备份', 'apple'));
+    rows.push(aliasRows(apAliases, '   ', 'apple'));
+    tree.innerHTML = rows.join('');
+    setWarnings(layout ? layout.warnings : []);
+    if (!layout) {
+      if (err) {
+        setNote(isUnsupportedError(err)
+          ? `当前后端尚未提供目录布局接口；以下为按当前备份根目录推导的预览，实际目录以磁盘为准。（${err.message}）`
+          : `读取目录布局失败：${err.message}。以下为按当前备份根目录推导的预览，实际目录以磁盘为准。`);
+      } else {
+        setNote('以下为按当前备份根目录推导的目录预览；后端提供 /storage/layout 后会显示真实目录。');
+      }
+    } else if (err) {
+      setNote(`最近一次刷新目录布局失败（${err.message}），以下为上次成功读取的布局。`);
+    } else if (layout.legacyXiaomiRoot) {
+      setNote('后端返回当前使用旧版 Xiaomi 兼容根目录；平台目录与设备目录以真实布局为准。');
+    } else {
+      setNote('目录布局来自后端 storage/layout。平台目录自动创建；设备目录是指向规范备份目录的 junction / 符号链接，完成首次备份后自动出现。');
+    }
+  }
+
   // ---------------------------------------------------------------- records & trash
   function currentFilters() {
     return {
@@ -556,6 +762,7 @@
       const data = await api('records' + (qs ? '?' + qs : ''));
       state.records = data;
       state.recordsError = null;
+      state.xiaomiDeviceFilter = f.device ? String(f.device) : '';
       const allDevices = data.devices || [];
       // Populate device filter with all devices in the selected directory.
       const sel = $('#filter-device');
@@ -581,6 +788,7 @@
       }
     } finally {
       renderOverviewIfVisible();
+      renderXiaomiWorkspace();
     }
   }
 
@@ -597,7 +805,7 @@
       body.innerHTML = '';
       empty.hidden = false;
       if (!data.selected) {
-        empty.innerHTML = '<strong>尚未选择备份目录</strong>请先到「备份位置」中设置备份位置，或到「目录与设备」中选择共享根目录内的备份子目录。';
+        empty.innerHTML = '<strong>尚未设置备份根目录</strong>请先到「备份位置」中设置备份根目录；设备和平台目录会自动创建。';
       } else if (filters.device || filters.kind || filters.status) {
         empty.innerHTML = '<strong>没有符合筛选条件的记录</strong>可以清除筛选后查看全部记录。';
       } else {
@@ -759,10 +967,11 @@
     state.session = snap;
     const label = SESSION_LABELS[snap.state] || snap.state;
     const tone = STATE_TONE[snap.state] || 'idle';
-    setPill('pill-session', tone, `小米会话：${label}`);
+    updateTopbarSessionPill();
     renderSession(snap);
     renderOverviewIfVisible();
     renderDevicesIfVisible();
+    renderXiaomiWorkspace();
   }
 
   function kvRow(key, value, plain) {
@@ -811,7 +1020,10 @@
     const resumeBtn = $('#btn-session-resume');
     const stopBtn = $('#btn-session-stop');
     const logoutBtn = $('#btn-session-logout');
-    if (startBtn) startBtn.disabled = !proto.available || running || st === 'stopping';
+    if (startBtn) {
+      startBtn.disabled = !proto.available || st === 'stopping';
+      startBtn.textContent = running ? '查看登录二维码' : '开始扫码登录';
+    }
     if (resumeBtn) resumeBtn.disabled = !proto.available || running || st === 'stopping';
     if (stopBtn) stopBtn.disabled = !running;
     if (logoutBtn) logoutBtn.disabled = !proto.available && !running;
@@ -873,6 +1085,7 @@
     }
 
     renderQR(snap);
+    updateQrDialogStatus(snap);
     renderSessionExtra(snap);
 
     // stderr + recent events
@@ -927,7 +1140,7 @@
         <div class="qr-expired" id="qr-expired" ${expired ? '' : 'hidden'}>
           二维码已过期
           <small>请点击下方按钮重新获取</small>
-          <button class="btn small primary" type="button" data-action="session-start">重新开始登录</button>
+          <button class="btn small primary" type="button" data-action="session-restart">重新开始登录</button>
         </div>
       </div>`;
       updateQRCountdown();
@@ -935,6 +1148,49 @@
     }
     area.innerHTML = qrPlaceholder(snap);
     setText('qr-countdown', '');
+  }
+
+  function qrDialogEl() { return document.getElementById('qr-dialog'); }
+  function openQrDialog() {
+    const d = qrDialogEl();
+    if (!d) return;
+    if (!state.session || !state.session.state) state.session = { state: 'idle' };
+    renderQR(state.session);
+    updateQrDialogStatus(state.session);
+    if (typeof d.showModal === 'function') {
+      if (!d.open) d.showModal();
+    } else {
+      d.setAttribute('open', '');
+    }
+  }
+  function closeQrDialog() {
+    const d = qrDialogEl();
+    if (!d) return;
+    if (typeof d.close === 'function' && d.open) d.close();
+    else d.removeAttribute('open');
+  }
+  function updateQrDialogStatus(snap) {
+    const el = document.getElementById('qr-dialog-status');
+    if (!el) return;
+    const st = (snap && snap.state) || 'idle';
+    const map = {
+      idle: '点击「开始扫码登录」后会直接弹出二维码窗口',
+      starting: '正在启动小米登录会话，请稍候…',
+      connecting: '正在连接小米服务，请稍候…',
+      authorizing: '已在手机确认？正在完成授权…',
+      awaiting_scan: '请用小米手机扫描上方二维码',
+      login_required: '请用小米手机扫描上方二维码',
+      expired: '二维码已过期，请点击「重新获取二维码」',
+      authorized: '手机已确认授权，正在完成登记…',
+      publishing: '正在发布本机存储服务，请稍候…',
+      published: '登录完成，本机存储服务已发布',
+      error: '会话异常，请关闭窗口后查看错误信息并重试',
+      exited: '协议进程已退出，请关闭窗口查看诊断信息',
+      stopping: '正在停止会话…',
+      stopped: '会话已停止',
+      closed: '本次会话已结束'
+    };
+    el.textContent = map[st] || '请按手机提示完成操作';
   }
 
   function updateQRCountdown() {
@@ -1754,6 +2010,7 @@
     } finally {
       if (reqId === state.tasksReqSeq) state.loading.tasks = false;
       updateNavBadges();
+      updateTopbarSessionPill();
       renderAppleIfVisible();
       renderDevicesIfVisible();
     }
@@ -2338,6 +2595,7 @@
     updateDeviceNameUi();
     updateWebServiceUi();
     updateLocationsControls();
+    renderStorageLayout();
     renderOverviewIfVisible();
     return true;
   }
@@ -2684,11 +2942,11 @@
       return;
     }
     if (manualRestart) {
-      showPanelNotice('locations-notice', '新的备份位置已保存，需要重新启动应用后生效。请关闭并重新打开澎湃备份，然后回到本页确认。', 'warn');
+      showPanelNotice('locations-notice', '新的备份根目录已保存，但当前后台仍在用旧根目录；需要重新启动应用后生效。请关闭并重新打开澎湃备份，然后回到本页确认。', 'warn');
       return;
     }
     if (state.locationsUnsupported) {
-      showPanelNotice('locations-notice', '此版本后端未提供备份位置管理；仍可在「目录与设备」中选择共享根目录内的备份子目录。', 'warn');
+      showPanelNotice('locations-notice', '此版本后端未提供统一备份位置管理；仍可在本页下方使用旧版共享根目录内的备份子目录选择。', 'warn');
       return;
     }
     showPanelNotice('locations-notice', '');
@@ -2704,7 +2962,7 @@
     if (banner) {
       if (pendingRestart) {
         banner.hidden = false;
-        setText('loc-restart-title', '正在重启后台以应用新位置…');
+        setText('loc-restart-title', '正在重启后台以应用新根目录…');
         setText('loc-restart-text', '请保持窗口开启。后台恢复后页面会自动刷新状态；如果页面没有自动重新载入，请稍候片刻或手动刷新本页。');
       } else {
         banner.hidden = true;
@@ -2734,6 +2992,19 @@
       else if (activePath) { badge.textContent = '使用中'; badge.className = 'badge ok'; }
       else { badge.textContent = state.locationsUnsupported ? '—' : '未配置'; badge.className = 'badge warn'; }
     }
+    const heroCurrent = $('#loc-hero-current');
+    if (heroCurrent) {
+      heroCurrent.textContent = activePath || (state.locationsUnsupported ? '此版本后端未提供备份位置管理'
+        : state.locationsLoading ? '正在读取…' : '尚未配置备份根目录');
+      heroCurrent.title = activePath || '';
+    }
+    const heroBadge = $('#loc-hero-badge');
+    if (heroBadge) {
+      if (pendingRestart) { heroBadge.textContent = '正在切换…'; heroBadge.dataset.state = 'warn'; }
+      else if (loc && loc.restartRequired) { heroBadge.textContent = '待重启生效'; heroBadge.dataset.state = 'warn'; }
+      else if (activePath) { heroBadge.textContent = '使用中'; heroBadge.dataset.state = 'ok'; }
+      else { heroBadge.textContent = state.locationsUnsupported ? '不可用' : '未配置'; heroBadge.dataset.state = 'idle'; }
+    }
     setText('loc-default-path', (loc && loc.default) || (prefs && prefs.defaultBackupRoot) || '—');
     const pendingRow = $('#loc-pending-row');
     const pendingPath = loc && loc.restartRequired ? (loc.desired || loc.current || '') : '';
@@ -2747,7 +3018,7 @@
         if (state.locationsLoading) {
           listEl.innerHTML = '<div class="cloud-loading"><span class="spinner" aria-hidden="true"></span><span>正在读取已保存的位置…</span></div>';
         } else if (state.locationsUnsupported) {
-          listEl.innerHTML = `<div class="loc-empty">${icon('folder')}<strong>此版本后端不支持备份位置管理</strong><span>仍可在「目录与设备」中选择共享根目录内的备份子目录。</span></div>`;
+          listEl.innerHTML = `<div class="loc-empty">${icon('folder')}<strong>此版本后端不支持统一备份位置管理</strong><span>仍可在本页下方使用旧版共享根目录内的备份子目录选择。</span></div>`;
         } else if (state.locationsError) {
           listEl.innerHTML = `<div class="loc-empty">${icon('alert')}<strong>已保存的位置暂不可用</strong><span>请查看上方提示后点击「刷新」重试。</span></div>`;
         } else {
@@ -2756,7 +3027,7 @@
       } else {
         const items = loc.locations || [];
         if (!items.length) {
-          listEl.innerHTML = `<div class="loc-empty">${icon('drive')}<strong>还没有可管理的位置</strong><span>添加新的备份位置后，已保存的位置会显示在这里。</span></div>`;
+          listEl.innerHTML = `<div class="loc-empty">${icon('drive')}<strong>还没有可管理的位置</strong><span>设置备份根目录后，已保存的位置会显示在这里。</span></div>`;
         } else {
           listEl.innerHTML = items.map((l) => {
             const prot = locationIsProtected(l, loc);
@@ -2813,13 +3084,13 @@
     }
     if (submit) {
       submit.disabled = unavailable || state.locationBusy || state.pickBusy || applying;
-      submit.textContent = state.locationBusy ? '正在处理…' : (applying || state.locationRestartPending ? '正在应用新位置…' : '设为备份位置');
+      submit.textContent = state.locationBusy ? '正在处理…' : (applying || state.locationRestartPending ? '正在应用新位置…' : '应用并重启');
     }
     const locked = unavailable || state.locationBusy || applying;
     [input, labelInput, migrate].forEach((el) => { if (el) el.disabled = locked; });
-    setText('loc-form-hint', state.locationBusy ? '正在复制备份数据并切换备份位置，请保持应用开启，稍候…'
-      : applying ? '后台正在重启以应用新位置，请保持窗口开启，稍候会自动恢复。'
-      : '应用新位置时后台可能会短暂重启，页面会自动等待并恢复。');
+    setText('loc-form-hint', state.locationBusy ? '正在复制备份数据并切换备份根目录，请保持应用开启，稍候…'
+      : applying ? '后台正在重启以应用新根目录，请保持窗口开启，稍候会自动恢复。'
+      : '应用新根目录后后台可能会短暂重启，页面会自动等待并恢复。');
   }
 
   async function chooseLocationFolder() {
@@ -2841,7 +3112,7 @@
         if (!chosen || typeof chosen !== 'string') throw new Error('文件夹选择器未返回路径');
         const input = $('#loc-path-input');
         if (input) { input.value = chosen; input.focus(); }
-        toast('已选择文件夹，请确认后点击「设为备份位置」', 'info');
+        toast('已选择文件夹，请确认后点击「应用并重启」', 'info');
       }
     } catch (err) {
       if (err.status !== 401) {
@@ -2860,17 +3131,17 @@
     if (state.locationsUnsupported) { toast('当前后端不支持备份位置管理', 'error'); return; }
     const input = $('#loc-path-input');
     const path = input ? String(input.value || '').trim() : '';
-    if (!path) { toast('请先选择或输入新的备份位置文件夹', 'error'); if (input) input.focus(); return; }
+    if (!path) { toast('请先选择或输入新的备份根目录', 'error'); if (input) input.focus(); return; }
     if (/[\u0000-\u001f\u007f]/.test(path)) { toast('文件夹路径包含无效字符', 'error'); if (input) input.focus(); return; }
     const winAbs = /^[A-Za-z]:[\\/]/.test(path) || /^\\\\[^\\/]+[\\/][^\\/]+/.test(path);
     if (!winAbs && !path.startsWith('/')) {
-      toast('请输入绝对路径，例如 D:\\PengpaiBackup', 'error');
+      toast('请输入绝对路径作为备份根目录，例如 E:\\Pengpai\\', 'error');
       if (input) input.focus();
       return;
     }
     const loc = state.locations;
     const activeNow = loc ? (loc.currentActive || '') : '';
-    if (activeNow && samePath(path, activeNow)) { toast('这个文件夹已经是当前生效的备份位置', 'info'); return; }
+    if (activeNow && samePath(path, activeNow)) { toast('这个文件夹已经是当前生效的备份根目录', 'info'); return; }
     const migrateEl = $('#loc-migrate-check');
     const migrate = !!(migrateEl && migrateEl.checked);
     const labelEl = $('#loc-label-input');
@@ -2893,8 +3164,12 @@
       if (restartRequired) {
         // Non-desktop backends cannot restart themselves; ask the user to relaunch.
         state.locationBusy = false;
-        await Promise.allSettled([loadBackupLocations({ silent: true, force: true }), loadPreferences({ silent: true, force: true })]);
-        toast('新位置已保存，请重新启动应用后生效', 'ok');
+        await Promise.allSettled([
+          loadBackupLocations({ silent: true, force: true }),
+          loadPreferences({ silent: true, force: true }),
+          loadStorageLayout({ silent: true, force: true })
+        ]);
+        toast('新根目录已保存，请重新启动应用后生效', 'ok');
         return;
       }
       // Applied live (for example when the path equals the already active root).
@@ -2904,6 +3179,7 @@
       await Promise.allSettled([
         loadBackupLocations({ silent: true, force: true }),
         loadPreferences({ silent: true, force: true }),
+        loadStorageLayout({ silent: true, force: true }),
         loadStorage({ silent: true }), loadRecords({ silent: true, ignoreFilters: true }),
         loadTrash({ silent: true }), loadTasks({ silent: true, force: true })
       ]);
@@ -2912,9 +3188,9 @@
       if (err.status !== 401) {
         let msg = err.message || '请求失败';
         if (err.code === 'backup_in_progress') msg += '（请先停止手机备份会话或跨设备只读共享，再切换位置）';
-        else if (err.code === 'target_not_empty') msg += '（可勾选「同时复制当前备份数据到新位置」，或选择一个空文件夹）';
-        state.locationsNotice = { text: `设置备份位置失败：${msg}`, level: 'error' };
-        toast(`设置备份位置失败：${msg}`, 'error');
+        else if (err.code === 'target_not_empty') msg += '（请取消勾选「同时复制当前备份数据到新根目录」，或选择一个空文件夹）';
+        state.locationsNotice = { text: `设置备份根目录失败：${msg}`, level: 'error' };
+        toast(`设置备份根目录失败：${msg}`, 'error');
       }
     } finally {
       state.locationBusy = false;
@@ -2985,13 +3261,14 @@
     updateLocationsControls();
     await Promise.allSettled([
       loadStorage({ silent: true }),
+      loadStorageLayout({ silent: true, force: true }),
       loadRecords({ silent: true, ignoreFilters: true }),
       loadTrash({ silent: true }),
       loadTasks({ silent: true, force: true }),
       loadPreferences({ silent: true, force: true })
     ]);
     renderOverviewIfVisible();
-    toast('新的备份位置已生效', 'ok');
+    toast('新的备份根目录已生效', 'ok');
   }
 
   function locationRowFromEvent(el) {
@@ -3117,6 +3394,95 @@
   function applePlatformInfo() {
     return (state.platforms || MP_FALLBACK_PLATFORMS).find((p) => p.id === 'apple') || MP_FALLBACK_PLATFORMS[1];
   }
+  function xiaomiPlatformInfo() {
+    return (state.platforms || MP_FALLBACK_PLATFORMS).find((p) => p.id === 'xiaomi') || MP_FALLBACK_PLATFORMS[0];
+  }
+  // True=ready, False=not ready, null=still checking. The unified /platforms
+  // status is authoritative; legacy "supported" falls back to /capabilities.
+  function xiaomiReadiness() {
+    const p = xiaomiPlatformInfo();
+    const status = String(p.status || '').toLowerCase();
+    if (status === 'ready') return true;
+    if (status === 'not_ready' || status === 'unready') return false;
+    const caps = state.capabilities;
+    if (!caps) return null;
+    const protocol = !!(caps.protocol && caps.protocol.available);
+    const helper = !!(caps.features && caps.features.smbHelperFound);
+    return protocol && helper;
+  }
+  function xiaomiReadinessLabel() {
+    const r = xiaomiReadiness();
+    return r === true ? '就绪' : (r === false ? '未就绪' : '检查中');
+  }
+  function updateReadinessBadges() {
+    const xiEl = $('#nav-xiaomi-flag');
+    if (xiEl) {
+      const ready = xiaomiReadiness();
+      const text = ready === true ? '就绪' : (ready === false ? '未就绪' : '检查中');
+      xiEl.textContent = text;
+      xiEl.className = `nav-flag${ready === true ? ' nav-flag--ok' : ready === false ? ' nav-flag--bad' : ''}`;
+      xiEl.title = ready === true ? '小米协议运行时与 SMB 助手已就绪' : ready === false ? '小米备份工具未就绪：请检查协议运行时与 SMB 助手' : '正在检查小米备份工具';
+    }
+    const apEl = $('#nav-apple-flag');
+    if (apEl) {
+      const st = appleStatusView();
+      if (st.ready) { apEl.textContent = '就绪'; apEl.className = 'nav-flag nav-flag--ok'; apEl.title = 'Apple 工具与设备服务已就绪'; }
+      else if (!state.appleLoaded && !state.apple) { apEl.textContent = '检查中'; apEl.className = 'nav-flag'; apEl.title = '正在检查 Apple 工具与设备服务'; }
+      else { apEl.textContent = '未就绪'; apEl.className = 'nav-flag nav-flag--bad'; apEl.title = `Apple 未就绪：${st.text || '请检查工具与驱动'}`; }
+    }
+    const hmEl = $('#nav-harmony-flag');
+    if (hmEl) { hmEl.textContent = '未就绪'; hmEl.className = 'nav-flag nav-flag--bad'; hmEl.title = '鸿蒙备份尚未实现，当前仅提供接入评估'; }
+  }
+  // One source of truth for the context-sensitive session pill. Xiaomi session
+  // is only shown inside Xiaomi workspace; Apple/Harmony show their own state
+  // in their workspaces; other pages hide it.
+  function updateTopbarSessionPill() {
+    const pill = $('#pill-session');
+    if (!pill) return;
+    const tab = state.tab || 'overview';
+    if (XIAOMI_WORKSPACE_TABS.includes(tab)) {
+      const snap = state.session || {};
+      const st = snap.state || 'idle';
+      const label = (typeof SESSION_LABELS !== 'undefined' && SESSION_LABELS[st]) || st;
+      const tone = (typeof STATE_TONE !== 'undefined' && STATE_TONE[st]) || 'idle';
+      pill.hidden = false;
+      pill.dataset.tabLink = 'session';
+      pill.title = '前往小米登录与会话';
+      setPill('pill-session', tone, `小米会话：${label}`);
+      return;
+    }
+    if (tab === 'apple') {
+      const m = state.apple;
+      const sv = appleStatusView();
+      let text = '检查中';
+      let tone = 'idle';
+      if (state.appleLoaded || m) {
+        if (!m || !sv.ready) {
+          text = '未就绪'; tone = 'bad';
+        } else {
+          const tasks = Array.isArray(state.tasks) ? state.tasks : [];
+          const active = tasks.some((t) => String(t.source || '').toLowerCase() === 'apple' && isTaskActive(t));
+          const connected = Array.isArray(m.connected) ? m.connected.length : 0;
+          if (active) { text = '备份中'; tone = 'warn'; }
+          else if (connected > 0) { text = `已连接 ${connected} 台`; tone = 'ok'; }
+          else { text = '空闲'; tone = 'idle'; }
+        }
+      }
+      pill.hidden = false;
+      pill.dataset.tabLink = 'apple';
+      pill.title = '查看 Apple 备份工作区';
+      setPill('pill-session', tone, `Apple 会话：${text}`);
+      return;
+    }
+    if (tab === 'harmony') {
+      pill.hidden = false;
+      pill.dataset.tabLink = 'harmony';
+      pill.title = '查看鸿蒙接入评估';
+      setPill('pill-session', 'idle', '鸿蒙会话：未接入');
+      return;
+    }
+    pill.hidden = true;
+  }
   function appleCapability(name, fallback) {
     const p = applePlatformInfo();
     const v = p && p.capabilities ? p.capabilities[name] : undefined;
@@ -3168,11 +3534,30 @@
     state.xiaomiDevicesLoaded = true;
     renderOverviewIfVisible();
     renderDevicesIfVisible();
+    renderXiaomiWorkspace();
+  }
+  function mergeXiaomiDevices(primary, secondary) {
+    const out = (primary || []).map((d) => Object.assign({}, d));
+    (secondary || []).forEach((r) => {
+      const hit = out.find((d) => (d.directory && r.directory && d.directory === r.directory)
+        || (d.id && r.id && d.id === r.id)
+        || (!d.directory && !d.id && d.name === r.name));
+      if (!hit) { out.push(Object.assign({}, r)); return; }
+      if (!hit.directory && r.directory) hit.directory = r.directory;
+      if (!hit.id && r.id) hit.id = r.id;
+      ['recordCount', 'completeCount', 'incompleteCount', 'totalBytes'].forEach((k) => {
+        if (!asNumber(hit[k], 0) && asNumber(r[k], 0)) hit[k] = asNumber(r[k], 0);
+      });
+      if (!hit.lastBackupAt && r.lastBackupAt) hit.lastBackupAt = r.lastBackupAt;
+      if (!hit.name && r.name) hit.name = r.name;
+    });
+    return out;
   }
   function xiaomiDeviceList() {
-    if (Array.isArray(state.xiaomiDevices)) return state.xiaomiDevices;
-    if (state.records && Array.isArray(state.records.devices)) return normalizeXiaomiDevices(state.records) || [];
-    return null;
+    const api = Array.isArray(state.xiaomiDevices) ? state.xiaomiDevices : [];
+    const rec = state.records && Array.isArray(state.records.devices) ? (normalizeXiaomiDevices(state.records) || []) : [];
+    if (api.length || rec.length) return mergeXiaomiDevices(api, rec);
+    return Array.isArray(state.xiaomiDevices) ? state.xiaomiDevices : null;
   }
   function xiaomiStats() {
     const xi = xiaomiDeviceList();
@@ -3191,6 +3576,77 @@
       if (!records) records = asNumber(sum.records, 0);
     }
     return { loaded: true, count: xi.length, bytes, records };
+  }
+
+  // ---------------------------------------------------------------- Xiaomi workspace chrome
+  // Shared header for the six Xiaomi sub-pages: tab pills plus a compact real
+  // device bar (the same list shown by the overview / devices pages).
+  function xiaomiWorkspaceDevices() { return xiaomiDeviceList() || []; }
+  function xiaomiDeviceKey(d) { return String((d && (d.directory || d.id)) || ''); }
+  function renderXiaomiWorkspace() {
+    const ws = document.getElementById('xiaomi-workspace');
+    if (!ws) return;
+    $$('[data-ws-tab]', ws).forEach((btn) => {
+      const on = btn.dataset.wsTab === state.tab;
+      btn.classList.toggle('is-active', on);
+      btn.setAttribute('aria-selected', on ? 'true' : 'false');
+      btn.tabIndex = on ? 0 : -1;
+    });
+    const devices = xiaomiWorkspaceDevices();
+    const count = devices.length;
+    setText('xi-ws-device-count', String(count));
+    setText('xi-device-count', String(count));
+    const stats = xiaomiStats();
+    setText('xi-ws-record-count', stats.loaded ? String(stats.records) : '—');
+    setText('xi-ws-bytes', stats.loaded ? fmtBytes(stats.bytes) : '—');
+    setText('xi-tab-records-count', stats.loaded ? String(stats.records) : '0');
+    const pill = $('#xi-ws-pill');
+    if (pill) {
+      const online = !!(state.session && state.session.state === 'published');
+      const xiReady = xiaomiReadiness();
+      pill.textContent = online ? '服务在线' : (xiReady === true ? '工具就绪' : xiReady === false ? '工具未就绪' : '检查中');
+      pill.className = `mp-pill mp-pill--${online || xiReady === true ? 'ok' : xiReady === false ? 'coral' : 'neutral'}`;
+    }
+    updateNavBadges();
+    const bar = $('#xiaomi-device-switcher');
+    if (!bar) return;
+    const filterKey = state.xiaomiDeviceFilter || '';
+    const loaded = state.xiaomiDevicesLoaded || !!state.records || !!state.xiaomiDevicesError || !!state.recordsError;
+    if (!devices.length) {
+      if (!loaded) {
+        bar.innerHTML = '<div class="ws-switch-empty"><span class="spinner" aria-hidden="true"></span><span>正在读取小米设备…</span></div>';
+        return;
+      }
+      bar.innerHTML = `<div class="ws-switch-empty ws-switch-empty--device">
+        <span class="ws-switch-empty-icon" aria-hidden="true">${icon('devices')}</span>
+        <div><b>还没有可切换的小米设备</b><span>同一小米账号可绑定并备份多台手机。完成首次备份后，设备会作为独立的大卡片出现在这里。</span></div>
+        <button class="btn small" type="button" data-ws-tab="session">前往小米登录</button>
+      </div>`;
+      return;
+    }
+    const tiles = [];
+    tiles.push(`<button class="ws-switch-tile ws-switch-tile--all${filterKey ? '' : ' is-active'}" type="button" data-action="xiaomi-device-select" data-device="" aria-pressed="${filterKey ? 'false' : 'true'}" title="查看全部小米设备的备份记录">
+      <span class="ws-switch-icon ws-switch-icon--all" aria-hidden="true">${icon('devices')}</span>
+      <span class="ws-switch-copy"><span class="ws-switch-name">全部小米设备</span><span class="ws-switch-meta">${count} 台 · 汇总查看全部备份记录</span></span>
+      <span class="ws-switch-badge">${count} 台</span>
+    </button>`);
+    devices.forEach((d) => {
+      const rawName = String(d.name || '未命名设备');
+      const name = esc(rawName);
+      const key = xiaomiDeviceKey(d);
+      const active = !!key && key === filterKey;
+      const latest = d.lastBackupAt || ((latestXiaomiRecordFor(d) || {}).createdAt || '');
+      const bits = [
+        `${asNumber(d.recordCount, 0)} 条备份`,
+        d.totalBytes > 0 ? fmtBytes(d.totalBytes) : '尚无空间占用'
+      ];
+      tiles.push(`<button class="ws-switch-tile ws-switch-tile--xiaomi${active ? ' is-active' : ''}" type="button" data-action="xiaomi-device-select" data-device="${esc(key)}" aria-pressed="${active ? 'true' : 'false'}" title="查看 ${name} 的备份记录">
+        <span class="pglyph pglyph--xiaomi ws-switch-glyph" aria-hidden="true">米</span>
+        <span class="ws-switch-copy"><span class="ws-switch-name">${name}</span><span class="ws-switch-meta">${esc(bits.join(' · '))}${latest ? ` · 最近 ${esc(fmtListTime(latest))}` : ' · 尚无记录'}</span></span>
+        <span class="ws-switch-badge">${asNumber(d.recordCount, 0)} 份</span>
+      </button>`);
+    });
+    bar.innerHTML = tiles.join('');
   }
   function appleStats() {
     const m = state.apple;
@@ -3222,6 +3678,7 @@
       bytes: asNumber(firstDefined(b.bytes, b.sizeBytes, b.size, 0), 0),
       files: files,
       complete: b.complete === undefined || b.complete === null ? String(b.status || '').toLowerCase() !== 'incomplete' : !!b.complete,
+      encrypted: typeof b.encrypted === 'boolean' ? b.encrypted : (typeof b.isEncrypted === 'boolean' ? b.isEncrypted : null),
       kind: b.kind !== undefined && b.kind !== null ? String(b.kind) : ''
     };
   }
@@ -3411,14 +3868,8 @@
     return `<span class="mp-empty-icon" aria-hidden="true">${icon(iconName || 'info')}</span><b>${esc(title)}</b><p>${esc(text)}</p>${actionsHtml ? `<div class="mp-empty-actions">${actionsHtml}</div>` : ''}`;
   }
   function renderPlatformChrome() {
-    const flag = $('#nav-apple-flag');
-    if (flag) {
-      const st = appleStatusView();
-      if (st.ready) { flag.textContent = '就绪'; flag.className = 'nav-flag nav-flag--ok'; }
-      else if (state.apple && st.known && st.nonReady) { flag.textContent = '未就绪'; flag.className = 'nav-flag nav-flag--plan'; }
-      else if (!state.appleLoaded) { flag.textContent = '检查中'; flag.className = 'nav-flag'; }
-      else { flag.textContent = '待确认'; flag.className = 'nav-flag nav-flag--eval'; }
-    }
+    updateReadinessBadges();
+    updateTopbarSessionPill();
     renderHarmonyMatrix();
   }
   function mpCell(text, tone) {
@@ -3472,7 +3923,7 @@
     const snap = state.session;
     const serviceOnline = !!(snap && snap.state === 'published');
     let tone = 'neutral';
-    let pill = d.recordCount > 0 ? '已备份' : '已支持';
+    let pill = d.recordCount > 0 ? '已备份' : xiaomiReadinessLabel();
     if (serviceOnline) { tone = 'ok'; pill = '服务在线'; }
     else if (d.recordCount > 0) tone = 'mint';
     const latest = latestXiaomiRecordFor(d);
@@ -3486,7 +3937,7 @@
         <span class="pglyph pglyph--xiaomi" aria-hidden="true">米</span>
         <div class="mp-device-id">
           <span class="mp-device-name" title="${name}">${name}</span>
-          <div class="mp-device-sub" title="小米 · ID ${esc(d.id)}">小米 · 已支持${d.id ? ` · ID ${esc(d.id)}` : ''}</div>
+          <div class="mp-device-sub" title="小米 · ID ${esc(d.id)}">小米 · ${esc(xiaomiReadinessLabel())}${d.id ? ` · ID ${esc(d.id)}` : ''}</div>
         </div>
         <span class="mp-pill mp-pill--${tone}">${serviceOnline ? '<i></i>' : ''}${pill}</span>
       </div>
@@ -3612,7 +4063,7 @@
       }
       const st = appleStatusView();
       if (!st.ready) {
-        return mpEmptyHtml('alert', `Apple ${st.text}`, '当前不会发起 Apple 备份。请前往 Apple 备份页面查看组件与驱动服务的安装/修复提示。', '<button type="button" class="btn small primary" data-tab-link="apple">查看状态与安装指引</button>');
+      return mpEmptyHtml('alert', `Apple ${st.text}`, '当前不会发起 Apple 备份。请前往 Apple 备份页面的「工具与驱动」查看组件与驱动服务的安装/修复提示。', '<button type="button" class="btn small primary" data-tab-link="apple" data-apple-tab-link="tools">查看状态与安装指引</button>');
       }
       return mpEmptyHtml('usb', '尚未发现 iPhone', '请用 USB 数据线连接 iPhone，在手机上点按「信任此电脑」并保持解锁，然后刷新。已保存的离线设备备份仍会显示。', '<button type="button" class="btn small primary" data-tab-link="apple">打开 Apple 备份</button>');
     }
@@ -3667,7 +4118,7 @@
         const ok = b.complete !== false;
         items.push({
           time: timeValue(b.createdAt),
-          html: `<button class="mp-recent-row" type="button" data-tab-link="apple" title="查看 Apple 备份">
+          html: `<button class="mp-recent-row" type="button" data-tab-link="apple" data-apple-tab-link="records" title="查看 Apple 备份记录">
             <span class="mp-recent-main"><span class="pglyph pglyph--apple pglyph--sm" aria-hidden="true">A</span><span class="mp-recent-text"><span class="mp-recent-name">${dev}</span><span class="mp-recent-sub">${kind} · Apple 备份</span></span></span>
             <span class="mp-recent-size">${esc(fmtBytes(b.bytes))}</span>
             <span class="mp-recent-time">${esc(fmtListTime(b.createdAt))}</span>
@@ -3717,7 +4168,7 @@
     let rootBadgeCls = 'badge';
     if (sto) {
       const locActive = state.locations && state.locations.currentActive ? state.locations.currentActive : '';
-      rootPath = sto.selectedPath || locActive || (state.prefs && state.prefs.backupRootCurrent) || '';
+      rootPath = sto.basePath || locActive || (state.prefs && state.prefs.backupRootCurrent) || sto.selectedPath || '';
       if (sto.selected && sto.selectedExists) { rootBadge = '使用中'; rootBadgeCls = 'badge ok'; }
       else if (sto.selected) { rootBadge = '目录不可用'; rootBadgeCls = 'badge bad'; }
       else { rootBadge = '未选择'; rootBadgeCls = 'badge warn'; rootPath = rootPath || sto.shareDir || ''; }
@@ -3778,7 +4229,7 @@
       else appleSub = apSt.nonReady ? `${apSt.text} · 暂不能备份` : '状态待确认';
     }
     setText('ov-hero-apple-sub', appleSub);
-    setText('ov-hero-xiaomi-sub', `已支持${xi.loaded ? ` · ${xi.count} 台` : ''}`);
+    setText('ov-hero-xiaomi-sub', `${xiaomiReadinessLabel()}${xi.loaded ? ` · ${xi.count} 台` : ''}`);
 
     renderPlatformChrome();
     renderOverviewDevices();
@@ -3809,7 +4260,7 @@
         appleText = st.nonReady ? (state.apple.tools.missing.length ? `缺少 ${state.apple.tools.missing.join('、')}` : (state.apple.message || '本机备份组件 / 驱动服务待安装或修复')) : '暂时无法确认 Apple 状态';
       }
     }
-    el.innerHTML = `<div class="mp-insight mp-insight--ok"><span class="mp-insight-icon">${icon('check')}</span><div class="mp-insight-text"><b>小米 · 已支持</b><span title="${esc(xi.loaded ? `已支持 · ${xi.count} 台 · ${fmtBytes(xi.bytes)}` : '已支持 · 读取设备中')}">${esc(xi.loaded ? `已支持 · ${xi.count} 台${xi.bytes ? ` · ${fmtBytes(xi.bytes)}` : ''}` : '已支持 · 读取设备中')}</span></div></div>
+    el.innerHTML = `<div class="mp-insight mp-insight--${xiaomiReadiness() === false ? 'eval' : 'ok'}"><span class="mp-insight-icon">${icon(xiaomiReadiness() === false ? 'alert' : 'check')}</span><div class="mp-insight-text"><b>小米 · ${esc(xiaomiReadinessLabel())}</b><span title="${esc(xi.loaded ? `${xiaomiReadinessLabel()} · ${xi.count} 台 · ${fmtBytes(xi.bytes)}` : `${xiaomiReadinessLabel()} · 读取设备中`)}">${esc(xi.loaded ? `${xiaomiReadinessLabel()} · ${xi.count} 台${xi.bytes ? ` · ${fmtBytes(xi.bytes)}` : ''}` : `${xiaomiReadinessLabel()} · 读取设备中`)}</span></div></div>
       <div class="mp-insight mp-insight--${appleTone}"><span class="mp-insight-icon">${icon(appleIcon)}</span><div class="mp-insight-text"><b>${esc(appleTitle)}</b><span title="${esc(appleText)}">${esc(appleText)}</span></div></div>
       <div class="mp-insight mp-insight--eval"><span class="mp-insight-icon">${icon('alert')}</span><div class="mp-insight-text"><b>鸿蒙 · 分阶段评估</b><span title="文件导入先行，系统全量备份待验证；当前未接入。">文件导入先行 · 系统全量备份待验证</span></div></div>`;
   }
@@ -3837,6 +4288,8 @@
     const meta = [esc(fmtTime(b.createdAt))];
     if (b.files !== null && b.files !== undefined) meta.push(`${esc(String(b.files))} 个文件`);
     if (b.productType) meta.push(esc(b.productType + (b.productVersion ? ` · iOS ${b.productVersion}` : '')));
+    if (b.encrypted === true) meta.push('已加密');
+    else if (b.encrypted === false) meta.push('未加密');
     if (b.id) meta.push(`ID ${esc(b.id)}`);
     return `<div class="mp-history-row" data-apple-backup="${esc(b.id)}">
       <div class="mp-history-main">
@@ -3849,6 +4302,56 @@
       <span class="mp-history-size">${esc(fmtBytes(b.bytes))}</span>
       <span class="mp-pill ${complete ? 'mp-pill--ok' : 'mp-pill--amber'}">${complete ? '完整' : '未完成'}</span>
     </div>`;
+  }
+  // Real Apple backups grouped by device so multiple iPhones stay readable in
+  // the 备份记录 tab. Rows come only from state.apple.backups (never faked).
+  function appleHistoryGroupsHtml(backups, m) {
+    if (!backups.length) return '';
+    const groups = new Map();
+    backups.forEach((b) => {
+      const key = b.udid || b.deviceName || 'iphone';
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(b);
+    });
+    const devByUdid = new Map(((m && m.devices) || []).map((d) => [d.udid, d]));
+    return Array.from(groups.entries())
+      .sort((a, b) => timeValue((b[1][0] || {}).createdAt) - timeValue((a[1][0] || {}).createdAt))
+      .map(([udid, list]) => {
+        const dev = devByUdid.get(udid) || {};
+        const name = esc(dev.name || (list[0] && list[0].deviceName) || 'iPhone');
+        const bytes = list.reduce((s, b) => s + asNumber(b.bytes, 0), 0);
+        const latest = (list[0] || {}).createdAt;
+        const meta = [`${list.length} 份备份`, fmtBytes(bytes)];
+        if (latest) meta.push(`最近 ${fmtListTime(latest)}`);
+        if (dev.connected === true) meta.push('USB 已连接');
+        else if (dev.connected === false) meta.push('离线');
+        return `<section class="mp-history-group" data-apple-history-device="${esc(udid)}">
+          <header class="mp-history-group-head">
+            <span class="pglyph pglyph--apple pglyph--sm" aria-hidden="true">A</span>
+            <span class="mp-history-group-title"><b>${name}</b><span>${esc(meta.join(' · '))}</span></span>
+          </header>
+          <div class="mp-history-group-rows">${list.map(appleHistoryRowHtml).join('')}</div>
+        </section>`;
+      }).join('');
+  }
+  function applyAppleTabUi() {
+    if (!APPLE_WORKSPACE_TABS.includes(state.appleTab)) state.appleTab = 'devices';
+    $$('[data-apple-tab]').forEach((btn) => {
+      const on = btn.dataset.appleTab === state.appleTab;
+      btn.classList.toggle('is-active', on);
+      btn.setAttribute('aria-selected', on ? 'true' : 'false');
+      btn.tabIndex = on ? 0 : -1;
+    });
+    APPLE_WORKSPACE_TABS.forEach((key) => {
+      const p = document.getElementById('apple-tab-' + key);
+      if (p) p.hidden = key !== state.appleTab;
+    });
+  }
+  function setAppleTab(name) {
+    if (!APPLE_WORKSPACE_TABS.includes(name)) return;
+    state.appleTab = name;
+    applyAppleTabUi();
+    if (state.tab === 'apple') renderApplePage();
   }
   function appleAdminCardHtml(d, m) {
     const st = appleStatusView();
@@ -3876,7 +4379,7 @@
       const t = active[0];
       const prog = taskProgressInfo(t);
       note = `备份任务进行中：${taskStateLabel(t)}${prog.percent !== null ? ` · ${prog.percent}%` : ''}`;
-    } else if (!st.ready) note = st.nonReady ? '备份服务未就绪 · 请按上方提示安装或修复' : '备份状态待确认 · 请刷新';
+    } else if (!st.ready) note = st.nonReady ? '备份服务未就绪 · 请到「工具与驱动」查看提示' : '备份状态待确认 · 请刷新';
     else if (d.connected) note = '已通过 USB 连接，可开始完整备份或增量备份';
     else if (d.backups.length) note = '设备离线 · 历史备份仍可查看';
     else note = 'USB 连接并在手机上点按「信任」后可开始备份';
@@ -3887,7 +4390,8 @@
     const titleInc = esc(reason || '开始增量备份');
     const labelFull = busy ? '正在启动…' : '开始完整备份';
     const labelInc = '开始增量备份';
-    return `<article class="mp-device-card" data-platform="apple" data-apple-device="${esc(udid)}">
+    const selected = state.appleHistoryDevice === udid;
+    return `<article class="mp-device-card${selected ? ' is-selected' : ''}" data-platform="apple" data-apple-device="${esc(udid)}"${selected ? ' aria-current="true"' : ''}>
       <div class="mp-device-head">
         <span class="pglyph pglyph--apple" aria-hidden="true">A</span>
         <div class="mp-device-id">
@@ -3912,12 +4416,70 @@
       </div>
     </article>`;
   }
+  function renderAppleSwitcher(m) {
+    const host = $('#apple-device-switcher');
+    if (!host) return;
+    const section = $('#apple-switcher-section');
+    if (section) section.hidden = state.appleTab === 'tools';
+    const devices = m && Array.isArray(m.devices) ? m.devices : [];
+    if (state.appleHistoryDevice && m && !devices.some((d) => d.udid === state.appleHistoryDevice)) state.appleHistoryDevice = '';
+    if (!state.appleLoaded && !m) {
+      host.innerHTML = '<div class="ws-switch-empty"><span class="spinner" aria-hidden="true"></span><span>正在读取 iPhone 设备…</span></div>';
+      return;
+    }
+    if (!devices.length) {
+      host.innerHTML = `<div class="ws-switch-empty ws-switch-empty--device">
+        <span class="ws-switch-empty-icon" aria-hidden="true">${icon('usb')}</span>
+        <div><b>尚未发现可切换的 iPhone</b><span>用 USB 连接并信任后，每台 iPhone 会成为独立的大卡片开关，可分别查看记录与发起备份。</span></div>
+      </div>`;
+      return;
+    }
+    const selected = state.appleHistoryDevice || '';
+    const tiles = [];
+    tiles.push(`<button class="ws-switch-tile ws-switch-tile--all${selected ? '' : ' is-active'}" type="button" data-action="apple-device-select" data-udid="" aria-pressed="${selected ? 'false' : 'true'}" title="查看全部 iPhone 的备份记录">
+      <span class="ws-switch-icon ws-switch-icon--all" aria-hidden="true">${icon('devices')}</span>
+      <span class="ws-switch-copy"><span class="ws-switch-name">全部 iPhone</span><span class="ws-switch-meta">${devices.length} 台 · 汇总查看设备与备份记录</span></span>
+      <span class="ws-switch-badge">${devices.length} 台</span>
+    </button>`);
+    devices.forEach((d) => {
+      const udid = String(d.udid || '');
+      const on = selected === udid;
+      const connected = !!d.connected;
+      const count = asNumber(d.backupCount, 0);
+      const meta = `${connected ? 'USB 已连接' : '离线'} · ${count} 份备份${d.totalBytes > 0 ? ` · ${fmtBytes(d.totalBytes)}` : ''}`;
+      tiles.push(`<button class="ws-switch-tile ws-switch-tile--apple${on ? ' is-active' : ''}${connected ? ' is-connected' : ' is-offline'}" type="button" data-action="apple-device-select" data-udid="${esc(udid)}" aria-pressed="${on ? 'true' : 'false'}" title="查看 ${esc(d.name || 'iPhone')} 的备份">
+        <span class="pglyph pglyph--apple ws-switch-glyph" aria-hidden="true">A</span>
+        <span class="ws-switch-copy"><span class="ws-switch-name">${esc(d.name || 'iPhone')}</span><span class="ws-switch-meta">${esc(meta)}</span></span>
+        <span class="ws-switch-state ws-switch-state--${connected ? 'ok' : 'idle'}"><i></i>${connected ? '在线' : '离线'}</span>
+      </button>`);
+    });
+    host.innerHTML = tiles.join('');
+  }
   function renderApplePage() {
     if (!document.getElementById('panel-apple')) return;
     const m = state.apple;
     const st = appleStatusView();
     const err = state.appleError;
+    applyAppleTabUi();
+    renderAppleSwitcher(m);
     setText('apple-backup-root', m ? (m.backupRoot || '后端未返回备份根目录') : '—');
+    setText('apple-tab-device-count', state.appleLoaded ? (m ? String(m.devices.length) : '0') : '—');
+    setText('apple-tab-records-count', m ? String(m.backups.length) : '0');
+    const wsStatus = $('#apple-ws-status');
+    if (wsStatus) {
+      let wsText = '检查中';
+      let wsTone = 'neutral';
+      if (state.appleLoaded) {
+        if (!m) { wsText = '状态不可用'; wsTone = 'coral'; }
+        else if (st.ready) { wsText = `工具就绪${m.connected.length ? ` · ${m.connected.length} 台已连接` : ' · 等待连接 iPhone'}`; wsTone = 'ok'; }
+        else if (st.known && st.nonReady) { wsText = st.text; wsTone = 'coral'; }
+        else { wsText = st.text; wsTone = 'amber'; }
+      }
+      wsStatus.textContent = wsText;
+      wsStatus.className = `mp-pill mp-pill--${wsTone}`;
+    }
+    const toolsDot = $('#apple-tab-tools-dot');
+    if (toolsDot) toolsDot.dataset.state = st.ready ? 'ok' : (st.known && st.nonReady ? 'bad' : 'idle');
 
     const tags = $('#apple-banner-tags');
     if (tags) {
@@ -3942,7 +4504,7 @@
         noticeText = err ? (isUnsupportedError(err) ? '此版本后端未提供 Apple 状态接口，无法检查备份组件或设备。' : `读取 Apple 状态失败：${err.message}`) : '尚未读取到 Apple 备份状态。';
         noticeLevel = 'error';
       } else if (!st.ready && st.known && st.nonReady) {
-        noticeText = m.message || `Apple 备份服务未就绪${m.tools.missing.length ? `，缺少：${m.tools.missing.join('、')}` : ''}。请按下方提示完成安装或修复后再开始备份。`;
+        noticeText = m.message || `Apple 备份服务未就绪${m.tools.missing.length ? `，缺少：${m.tools.missing.join('、')}` : ''}。请到「工具与驱动」查看提示，完成安装或修复后再开始备份。`;
         if (m.driverError && !noticeText.includes(m.driverError)) noticeText += `（${m.driverError}）`;
         noticeLevel = 'warn';
       } else if (err) {
@@ -4013,7 +4575,7 @@
       if (!html) {
         if (!state.appleLoaded) empty.innerHTML = mpEmptyHtml('phone', '正在读取 Apple 设备…', '正在向本机后端查询 Apple 备份状态。', '');
         else if (!m) empty.innerHTML = mpEmptyHtml('alert', '无法读取 Apple 状态', err ? `读取 Apple 状态失败：${err.message}` : '状态未知。', '<button type="button" class="btn small" data-action="refresh-apple">重新检测</button>');
-        else if (!st.ready) empty.innerHTML = mpEmptyHtml('alert', `Apple ${st.text}`, '当前不会显示或发起任何 Apple 备份。请先按上方组件提示完成安装或修复，再点击「刷新 Apple 状态」。', '<button type="button" class="btn small" data-action="refresh-apple">重新检测</button>');
+        else if (!st.ready) empty.innerHTML = mpEmptyHtml('alert', `Apple ${st.text}`, '当前不会显示或发起任何 Apple 备份。请先到「工具与驱动」查看组件与驱动提示，完成安装或修复后再刷新状态。', '<button type="button" class="btn small" data-action="refresh-apple">重新检测</button><button type="button" class="btn small" data-apple-tab="tools">查看工具与驱动</button>');
         else empty.innerHTML = mpEmptyHtml('usb', '尚未发现 iPhone', '请用 USB 数据线把 iPhone 连接到本机，在手机上点按「信任此电脑」并保持设备解锁，然后点击「刷新 Apple 状态」。已保存的离线设备备份仍会显示在记录中。', '<button type="button" class="btn small" data-action="refresh-apple">刷新 Apple 状态</button>');
       }
     }
@@ -4021,14 +4583,24 @@
     const historyEl = $('#apple-history-list');
     const historyEmpty = $('#apple-history-empty');
     const historyCount = $('#apple-history-count');
-    const backups = m ? m.backups.slice() : [];
-    if (historyCount) historyCount.textContent = m ? `${backups.length} 份` : '—';
-    if (historyEl) historyEl.innerHTML = m ? backups.map(appleHistoryRowHtml).join('') : '';
+    const historyFilter = $('#apple-history-filter');
+    const allBackups = m ? m.backups.slice() : [];
+    if (state.appleHistoryDevice && m && !(m.devices || []).some((d) => d.udid === state.appleHistoryDevice)) state.appleHistoryDevice = '';
+    const filterUdid = state.appleHistoryDevice;
+    const backups = filterUdid ? allBackups.filter((b) => b.udid === filterUdid) : allBackups;
+    if (historyCount) historyCount.textContent = m ? (filterUdid && allBackups.length ? `${backups.length} / ${allBackups.length} 份` : `${allBackups.length} 份`) : '—';
+    if (historyFilter) {
+      // The large rich iPhone switcher above the workspace replaces this compact row.
+      historyFilter.hidden = true;
+      historyFilter.innerHTML = '';
+    }
+    if (historyEl) historyEl.innerHTML = m ? appleHistoryGroupsHtml(backups, m) : '';
     if (historyEmpty) {
       historyEmpty.hidden = backups.length > 0;
       if (!backups.length) {
         if (!state.appleLoaded) historyEmpty.textContent = '正在读取 Apple 备份记录…';
         else if (!m) historyEmpty.textContent = '暂时无法读取 Apple 备份记录。';
+        else if (filterUdid) historyEmpty.textContent = '这台设备还没有 Apple 备份记录，选择「全部设备」可查看其他设备。';
         else if (!st.ready && st.known && st.nonReady) historyEmpty.textContent = '当前没有 Apple 备份记录；备份服务未就绪时不会产生记录。';
         else historyEmpty.textContent = '还没有 Apple 备份。连接 iPhone 并开始首次备份后，真实记录会显示在这里。';
       }
@@ -4300,7 +4872,7 @@
       case 'tasks': await loadTasks({ force: true }); break;
       case 'restore': state.restoreError = null; await loadRestoreShares(); break;
       case 'cloud': await loadCloudDevices(); break;
-      case 'locations': state.locationsNotice = null; await Promise.allSettled([loadBackupLocations({ force: true }), loadPreferences({ silent: true, force: true })]); break;
+      case 'locations': state.locationsNotice = null; await Promise.allSettled([loadBackupLocations({ force: true }), loadPreferences({ silent: true, force: true }), loadStorageLayout({ force: true }), loadStorage({ silent: true }), loadRecords({ silent: true, ignoreFilters: true })]); break;
       case 'settings': showPanelNotice('settings-notice', ''); await loadPreferences({ force: true }); break;
       case 'storage': await Promise.allSettled([loadStorage(), loadRecords(), loadTrash()]); break;
       case 'session': await refreshSession(); break;
@@ -4310,6 +4882,10 @@
   }
   // ---------------------------------------------------------------- session actions
   async function startSession(resume) {
+    if (!resume) {
+      openQrDialog();
+      setText('qr-dialog-status', '正在启动小米登录会话，请稍候…');
+    }
     try {
       const snap = await api('session/start', { method: 'POST', body: { resumeOnly: !!resume, mode: resume ? 'resume' : 'login' } });
       applySession(snap);
@@ -4317,9 +4893,24 @@
       toast(resume ? '已请求恢复已授权会话，等待协议事件…' : '已启动小米登录会话，等待二维码…', 'ok');
     } catch (err) {
       if (err.data && err.data.session) applySession(err.data.session);
+      if (!resume) setText('qr-dialog-status', `启动失败：${err.message || '请稍后重试'}`);
       if (err.status !== 401) toast(err.message, 'error');
       showTab('session');
     }
+  }
+  async function restartSessionLogin() {
+    openQrDialog();
+    try {
+      if (state.session && state.session.running) {
+        const snap = await api('session/stop', { method: 'POST', body: {} });
+        applySession(snap);
+        await new Promise((resolve) => setTimeout(resolve, 250));
+      }
+    } catch (err) {
+      if (err.status !== 401) setText('qr-dialog-status', `停止旧会话失败：${err.message || '请稍后重试'}`);
+      return;
+    }
+    await startSession(false);
   }
   async function stopSession() {
     try {
@@ -4426,10 +5017,25 @@
 
   // ---------------------------------------------------------------- event wiring
   function bindEvents() {
+    const qrDlg = document.getElementById('qr-dialog');
+    if (qrDlg) qrDlg.addEventListener('click', (ev) => { if (ev.target === qrDlg) closeQrDialog(); });
     document.addEventListener('click', (ev) => {
+      const wsTabBtn = ev.target.closest('[data-ws-tab]');
+      if (wsTabBtn) {
+        if (!wsTabBtn.disabled) showTab(wsTabBtn.dataset.wsTab);
+        return;
+      }
+      const appleTabBtn = ev.target.closest('[data-apple-tab]');
+      if (appleTabBtn) {
+        if (!appleTabBtn.disabled) setAppleTab(appleTabBtn.dataset.appleTab);
+        return;
+      }
       const tabBtn = ev.target.closest('[data-tab], [data-tab-link]');
       if (tabBtn) {
-        showTab(tabBtn.dataset.tab || tabBtn.dataset.tabLink);
+        const target = tabBtn.dataset.tab || tabBtn.dataset.tabLink;
+        const appleSub = tabBtn.dataset.appleTabLink || tabBtn.dataset.appleSubtab || '';
+        if (appleSub && target === 'apple') state.pendingAppleTab = appleSub;
+        showTab(target);
         return;
       }
       const el = ev.target.closest('[data-action]');
@@ -4477,9 +5083,43 @@
             showTab('records');
             break;
           }
+          case 'xiaomi-device-select': {
+            const device = String(el.dataset.device || '');
+            const sel = $('#filter-device');
+            if (sel) sel.value = device;
+            if (state.tab === 'records') {
+              state.pendingRecordDevice = null;
+              await loadRecords(device ? { device } : undefined);
+            } else {
+              state.pendingRecordDevice = device || null;
+              showTab('records');
+            }
+            break;
+          }
+          case 'apple-history-filter': {
+            state.appleHistoryDevice = String(el.dataset.udid || '');
+            renderApplePage();
+            break;
+          }
+          case 'apple-device-select': {
+            state.appleHistoryDevice = String(el.dataset.udid || '');
+            renderApplePage();
+            break;
+          }
+          case 'refresh-storage-layout': {
+            await loadStorageLayout({ force: true });
+            toast(state.storageLayoutError ? '目录布局刷新失败，请稍后重试' : '目录布局已刷新', state.storageLayoutError ? 'error' : 'ok');
+            break;
+          }
           case 'refresh-locations': {
             state.locationsNotice = null;
-            await Promise.allSettled([loadBackupLocations({ force: true }), loadPreferences({ silent: true, force: true })]);
+            await Promise.allSettled([
+              loadBackupLocations({ force: true }),
+              loadPreferences({ silent: true, force: true }),
+              loadStorageLayout({ force: true }),
+              loadStorage({ silent: true }),
+              loadRecords({ silent: true, ignoreFilters: true })
+            ]);
             break;
           }
           case 'pick-folder': await chooseLocationFolder(); break;
@@ -4578,7 +5218,13 @@
           case 'files-open': case 'files-goto': await loadFiles(el.dataset.path || '.'); break;
           case 'refresh-files': await loadFiles(state.filePath); break;
           case 'refresh-session': await refreshSession(); break;
-          case 'session-start': await startSession(false); break;
+          case 'qr-close': closeQrDialog(); break;
+          case 'session-start': {
+            if (state.session && state.session.running) openQrDialog();
+            else await startSession(false);
+            break;
+          }
+          case 'session-restart': await restartSessionLogin(); break;
           case 'session-start-resume': await startSession(true); break;
           case 'session-stop': await stopSession(); break;
           case 'session-logout': {

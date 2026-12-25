@@ -9,22 +9,14 @@ import (
 	"testing"
 )
 
-func TestNormalizeBackupRootPathRequiresTwoLevels(t *testing.T) {
+// The unified layout configures a BASE backup folder. One-level bases such as
+// E:\Pengpai are valid: the canonical platform roots are deeper
+// (E:\Pengpai\pengpaiback and E:\Pengpai\apple), so the SMB helper's served
+// parent (E:\Pengpai) is never a drive root. Only the drive/volume/filesystem
+// root itself is rejected.
+func TestNormalizeBackupRootPathBaseSemantics(t *testing.T) {
 	if runtime.GOOS == "windows" {
-		// The reported real-world failure: E:\pengpaiback makes the helper
-		// serve E:\, which it refuses. Reject it before saving/switching.
-		for _, bad := range []string{`E:\pengpaiback`, `e:\pengpaiback\`, `E:/pengpaiback`, `Z:\anything`, `\\server\share\folder`} {
-			if _, err := normalizeBackupRootPath(bad); err == nil {
-				t.Errorf("normalizeBackupRootPath(%q) accepted a root whose parent is a volume root", bad)
-			} else {
-				if !strings.Contains(err.Error(), "至少需要两级目录") || !strings.Contains(err.Error(), "盘符根") {
-					t.Errorf("error for %q is not actionable: %v", bad, err)
-				}
-			}
-		}
-		// Two levels (or more) below a drive/UNC root stay valid, including the
-		// real default %LOCALAPPDATA%\Pengpai\share\Backup and the suggested fix.
-		for _, good := range []string{`E:\Pengpai\pengpaiback`, `E:\pengpaiback\Backup`, `D:\Backups\New`, `\\server\share\dir\folder`} {
+		for _, good := range []string{`E:\Pengpai`, `E:\pengpaiback`, `Z:\anything`, `E:\Pengpai\pengpaiback`, `D:\Backups\New`, `\\server\share\folder`} {
 			clean, err := normalizeBackupRootPath(good)
 			if err != nil {
 				t.Errorf("normalizeBackupRootPath(%q) unexpectedly rejected: %v", good, err)
@@ -34,31 +26,66 @@ func TestNormalizeBackupRootPathRequiresTwoLevels(t *testing.T) {
 				t.Errorf("normalizeBackupRootPath(%q)=%q is not absolute", good, clean)
 			}
 		}
-		// Roots and invalid shapes keep their existing errors.
+		// One-level base: platform roots are its children, parent of the Xiaomi
+		// root is the base (not a volume root).
+		l, err := deriveBackupLayout(`E:\Pengpai`)
+		if err != nil {
+			t.Fatalf("deriveBackupLayout(E:\\Pengpai): %v", err)
+		}
+		if l.BaseRoot != `E:\Pengpai` || l.XiaomiRoot != `E:\Pengpai\pengpaiback` || l.AppleRoot != `E:\Pengpai\apple` || l.LegacyXiaomiRoot {
+			t.Fatalf("layout for E:\\Pengpai = %+v", l)
+		}
+		if isVolumeRootPath(filepath.Dir(l.XiaomiRoot)) {
+			t.Fatalf("SMB parent %q must not be a volume root", filepath.Dir(l.XiaomiRoot))
+		}
+		// native.7 saved child root: base becomes its parent, Xiaomi stays exact.
+		l2, err := deriveBackupLayout(`E:\Pengpai\pengpaiback`)
+		if err != nil {
+			t.Fatalf("deriveBackupLayout(E:\\Pengpai\\pengpaiback): %v", err)
+		}
+		if l2.BaseRoot != `E:\Pengpai` || l2.XiaomiRoot != `E:\Pengpai\pengpaiback` || l2.AppleRoot != `E:\Pengpai\apple` {
+			t.Fatalf("layout for native.7 saved child = %+v", l2)
+		}
+		if l2.MigrateAppleFrom != filepath.Join(`E:\Pengpai\pengpaiback`, appleDirName) {
+			t.Fatalf("legacy Apple migration hint missing: %+v", l2)
+		}
+		// A one-level folder literally named pengpaiback is a valid BASE (its
+		// canonical Xiaomi root is nested one more level), not a child root.
+		l3, err := deriveBackupLayout(`E:\pengpaiback`)
+		if err != nil {
+			t.Fatalf("deriveBackupLayout(E:\\pengpaiback): %v", err)
+		}
+		if l3.BaseRoot != `E:\pengpaiback` || l3.XiaomiRoot != `E:\pengpaiback\pengpaiback` {
+			t.Fatalf("layout for one-level pengpaiback base = %+v", l3)
+		}
+		// Roots and invalid shapes keep being rejected.
 		for _, bad := range []string{`E:\`, `E:`, `\\server\share\`, `\\server\share`, `relative\path`, `E:\a\..\b`} {
 			if _, err := normalizeBackupRootPath(bad); err == nil {
 				t.Errorf("normalizeBackupRootPath(%q) should still be rejected", bad)
 			}
 		}
+		if _, err := normalizeBackupRootPath(`E:\`); err == nil || !strings.Contains(err.Error(), "根目录") {
+			t.Errorf("drive root error is not actionable: %v", err)
+		}
 		return
 	}
-	// Unix: parent "/" is the filesystem root; the default deepest share roots
-	// such as /data/share/Backup remain valid.
-	for _, bad := range []string{"/backup", "/data"} {
-		if _, err := normalizeBackupRootPath(bad); err == nil {
-			t.Errorf("normalizeBackupRootPath(%q) accepted a root directly below /", bad)
-		} else if !strings.Contains(err.Error(), "至少需要两级目录") {
-			t.Errorf("unexpected error for %q: %v", bad, err)
-		}
+	// Unix: "/" is the filesystem root; one-level bases like /data are valid
+	// because the canonical platform roots live below them.
+	if _, err := normalizeBackupRootPath("/"); err == nil {
+		t.Error("normalizeBackupRootPath(\"/\") accepted the filesystem root")
 	}
-	for _, good := range []string{"/data/share/Backup", "/data/pengpai/backup"} {
+	for _, good := range []string{"/data", "/backup", "/data/share/Backup", "/data/pengpai/backup"} {
 		if _, err := normalizeBackupRootPath(good); err != nil {
 			t.Errorf("normalizeBackupRootPath(%q) unexpectedly rejected: %v", good, err)
 		}
 	}
+	l, err := deriveBackupLayout("/data/Pengpai")
+	if err != nil || l.XiaomiRoot != "/data/Pengpai/pengpaiback" || l.AppleRoot != "/data/Pengpai/apple" {
+		t.Errorf("layout for /data/Pengpai = %+v err=%v", l, err)
+	}
 }
 
-func TestResolveStartupBackupRootFallsBackForShallowSavedRoot(t *testing.T) {
+func TestResolveStartupBackupRootFallsBackForDriveRootSavedRoot(t *testing.T) {
 	if runtime.GOOS != "windows" {
 		t.Skip("Windows drive-root saved path scenario")
 	}
@@ -72,20 +99,24 @@ func TestResolveStartupBackupRootFallsBackForShallowSavedRoot(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(def, "precious.bin"), []byte("keep"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	saved := `E:\pengpaiback`
+	saved := filepath.VolumeName(root) + `\`
 	res := resolveStartupBackupRoot(saved, def, dataDir, filepath.Join(dataDir, "protocol"), quietLog(t, filepath.Join(dataDir, "logs")))
-	if res.Root != def || !res.Fallback || res.Custom {
-		t.Fatalf("resolution=%+v, want fallback to default %q", res, def)
+	if res.Root != filepath.Dir(def) || !res.Fallback || res.Custom {
+		t.Fatalf("resolution=%+v, want fallback to default base %q", res, filepath.Dir(def))
 	}
-	if !strings.Contains(res.Warning, "至少需要两级目录") || !strings.Contains(res.Warning, "pengpaiback") {
-		t.Errorf("fallback warning should name the shallow root and the two-level rule: %q", res.Warning)
+	if !strings.Contains(res.Warning, "根目录") || !strings.Contains(res.Warning, "回退") {
+		t.Errorf("fallback warning should name the unusable root and fallback: %q", res.Warning)
+	}
+	// Fallback to the old default with data keeps the legacy Xiaomi root.
+	if res.Layout.XiaomiRoot != def || !res.Layout.LegacyXiaomiRoot {
+		t.Errorf("fallback layout = %+v, want legacy Xiaomi root %q", res.Layout, def)
 	}
 	if b, _ := os.ReadFile(filepath.Join(def, "precious.bin")); string(b) != "keep" {
 		t.Error("existing default data was touched by fallback")
 	}
 }
 
-func TestBackupLocationAPIRejectsShallowRoot(t *testing.T) {
+func TestBackupLocationAPIRejectsDriveRoot(t *testing.T) {
 	if runtime.GOOS != "windows" {
 		t.Skip("Windows drive-root API scenario")
 	}
@@ -94,13 +125,13 @@ func TestBackupLocationAPIRejectsShallowRoot(t *testing.T) {
 	c.loadCSRF()
 	beforeDesired := app.settings.BackupRoot()
 	status, body, _ := c.json(http.MethodPost, "/api/v1/backup-locations", map[string]any{
-		"path": `Z:\pengpaiback`, "label": "", "activate": true,
+		"path": `Z:\`, "label": "", "activate": true,
 	})
 	if status != http.StatusBadRequest {
 		t.Fatalf("status=%d body=%v, want 400", status, body)
 	}
 	msg, _ := body["message"].(string)
-	if !strings.Contains(msg, "至少需要两级目录") || !strings.Contains(msg, "盘符根") {
+	if !strings.Contains(msg, "根目录") {
 		t.Errorf("API message not actionable: %q", msg)
 	}
 	if code, _ := body["code"].(string); code != "invalid_path" {
@@ -116,15 +147,14 @@ func TestBackupLocationAPIRejectsShallowRoot(t *testing.T) {
 	}
 	for _, raw := range anySlice(locs["locations"]) {
 		if m, ok := raw.(map[string]any); ok {
-			if p, _ := m["path"].(string); strings.HasPrefix(strings.ToLower(p), `z:\pengpaiback`) {
-				t.Errorf("rejected shallow root was saved in locations: %v", m)
+			if p, _ := m["path"].(string); strings.HasPrefix(strings.ToLower(p), `z:\pengpaiback`) || strings.EqualFold(strings.TrimSpace(p), `z:\`) {
+				t.Errorf("rejected root was saved in locations: %v", m)
 			}
 		}
 	}
-	// A valid two-level path still validates through the API layer (validate
-	// only; do not create directories under the test root unnecessarily).
-	if _, err := app.validateBackupTarget(filepath.Join(t.TempDir(), "Pengpai", "pengpaiback")); err != nil {
-		t.Errorf("valid deep root rejected: %v", err)
+	// A valid one-level base (E:\Pengpai style) now validates through the API.
+	if _, err := app.validateBackupTarget(filepath.Join(t.TempDir(), "Pengpai")); err != nil {
+		t.Errorf("valid one-level base rejected: %v", err)
 	}
 }
 

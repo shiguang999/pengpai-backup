@@ -59,22 +59,35 @@ func newPrefsApp(t *testing.T, opts prefsAppOpts) (*App, *httptest.Server, Confi
 	if err != nil {
 		t.Fatalf("OpenUISettings: %v", err)
 	}
-	res := resolveStartupBackupRoot(prefs.BackupRoot(), filepath.Join(cfg.ShareDir, "Backup"), cfg.DataDir, cfg.ProtocolDataDir, log)
+	savedRoot := prefs.BackupRoot()
+	res := resolveStartupBackupRoot(savedRoot, filepath.Join(cfg.ShareDir, "Backup"), cfg.DataDir, cfg.ProtocolDataDir, log)
 	cfg.BackupRoot = res.Root
+	cfg.XiaomiRoot = res.Layout.XiaomiRoot
+	cfg.AppleRoot = res.Layout.AppleRoot
 	cfg.uiSettings = prefs
 	if res.Fallback {
 		cfg.backupRootWarning = res.Warning
+	} else if res.Warning != "" {
+		cfg.backupRootWarning = res.Warning
+	}
+	if res.Fallback || (strings.TrimSpace(savedRoot) != "" && !sameBackupPath(savedRoot, res.Root)) {
 		if serr := prefs.SetBackupRoot(res.Root); serr != nil {
-			t.Fatalf("persist fallback backup root: %v", serr)
+			t.Fatalf("persist unified backup base: %v", serr)
 		}
 	}
-	storage, err := NewStorageForBackupRoot(cfg.DataDir, cfg.BackupRoot, log)
+	if serr := prefs.MigrateBackupLocations(func(p string) string {
+		return basePathForStoredLocation(p, cfg.ShareDir)
+	}); serr != nil {
+		t.Fatalf("migrate legacy backup locations: %v", serr)
+	}
+	storage, err := NewStorageWithLayout(cfg.DataDir, res.Layout, log)
 	if err != nil {
 		t.Fatalf("NewStorageForBackupRoot: %v", err)
 	}
-	if _, serr := storage.Select(filepath.Base(cfg.BackupRoot), true); serr != nil {
+	if _, serr := storage.Select(storage.ConfiguredRel(), true); serr != nil {
 		t.Fatalf("select configured backup root: %v", serr)
 	}
+	storage.SyncFriendlyAliases()
 	emptyDir := filepath.Join(root, "empty")
 	if err := os.MkdirAll(emptyDir, 0o755); err != nil {
 		t.Fatal(err)
@@ -200,7 +213,7 @@ func TestPreferencesDefaultsAndDeviceNameAPI(t *testing.T) {
 	if m["computerName"] != computerName() {
 		t.Fatalf("computerName = %v, want %q", m["computerName"], computerName())
 	}
-	wantRoot := filepath.Join(cfg.ShareDir, "Backup")
+	wantRoot := cfg.ShareDir
 	if got, _ := m["backupRoot"].(string); got != wantRoot {
 		t.Fatalf("backupRoot = %q, want %q", got, wantRoot)
 	}
@@ -274,11 +287,11 @@ func TestBackupLocationsDefaultViewAndAddSwitchDesktop(t *testing.T) {
 	app, srv, cfg := newPrefsApp(t, prefsAppOpts{desktop: true})
 	c := newTestClient(t, srv)
 	c.loadCSRF()
-	def := filepath.Join(cfg.ShareDir, "Backup")
+	def := cfg.ShareDir
 	defID := locationID(def)
 
 	// Put some real data in the default root; it must survive everything below.
-	writeTreeFile(t, def, ".guicang-devices/dev-A/.AllBackup/20260101/a.bin", []byte("old data"))
+	writeTreeFile(t, filepath.Join(def, "pengpaiback"), ".guicang-devices/dev-A/.AllBackup/20260101/a.bin", []byte("old data"))
 
 	status, m, _ := c.json(http.MethodGet, "/api/v1/backup-locations", nil)
 	if status != http.StatusOK {
@@ -333,10 +346,10 @@ func TestBackupLocationsDefaultViewAndAddSwitchDesktop(t *testing.T) {
 	if app.cfg.BackupRoot != def {
 		t.Fatalf("cfg.BackupRoot changed without restart: %q", app.cfg.BackupRoot)
 	}
-	if root, err := app.storage.SelectedRoot(); err != nil || !sameBackupPath(root, def) {
+	if root, err := app.storage.SelectedRoot(); err != nil || !sameBackupPath(root, filepath.Join(def, "pengpaiback")) {
 		t.Fatalf("storage active root changed without restart: %q %v", root, err)
 	}
-	if b, _ := os.ReadFile(filepath.Join(def, ".guicang-devices", "dev-A", ".AllBackup", "20260101", "a.bin")); string(b) != "old data" {
+	if b, _ := os.ReadFile(filepath.Join(def, "pengpaiback", ".guicang-devices", "dev-A", ".AllBackup", "20260101", "a.bin")); string(b) != "old data" {
 		t.Fatal("old default data was modified by switching")
 	}
 
@@ -379,14 +392,18 @@ func TestBackupLocationsDefaultViewAndAddSwitchDesktop(t *testing.T) {
 	if app2.cfg.BackupRoot != target {
 		t.Fatalf("after restart cfg.BackupRoot = %q, want %q", app2.cfg.BackupRoot, target)
 	}
-	if app2.storage.ShareDir() != filepath.Dir(target) || app2.storage.SelectedRel() != filepath.Base(target) {
-		t.Fatalf("after restart storage share=%q selected=%q, want parent=%q base=%q", app2.storage.ShareDir(), app2.storage.SelectedRel(), filepath.Dir(target), filepath.Base(target))
+	targetXiaomi := filepath.Join(target, "pengpaiback")
+	if app2.storage.ShareDir() != target || app2.storage.SelectedRel() != "pengpaiback" {
+		t.Fatalf("after restart storage share=%q selected=%q, want base=%q selected=pengpaiback", app2.storage.ShareDir(), app2.storage.SelectedRel(), target)
 	}
-	if root, err := app2.storage.SelectedRoot(); err != nil || !sameBackupPath(root, target) {
-		t.Fatalf("after restart SelectedRoot = %q %v, want %q", root, err, target)
+	if root, err := app2.storage.SelectedRoot(); err != nil || !sameBackupPath(root, targetXiaomi) {
+		t.Fatalf("after restart SelectedRoot = %q %v, want %q", root, err, targetXiaomi)
+	}
+	if app2.storage.BaseRoot() != target || !plainDirExists(filepath.Join(target, "apple")) {
+		t.Fatalf("after restart base=%q apple root missing=%v", app2.storage.BaseRoot(), plainDirExists(filepath.Join(target, "apple")))
 	}
 	smb2 := newSMBRuntime(cfg2, app2.log)
-	if !sameBackupPath(smb2.Info().Root, target) || smb2.Info().Directory != filepath.Base(target) || smb2.shareDir != filepath.Dir(target) {
+	if !sameBackupPath(smb2.Info().Root, targetXiaomi) || smb2.Info().Directory != "pengpaiback" || smb2.shareDir != target {
 		t.Fatalf("SMB runtime does not follow custom root after restart: %+v parent=%q", smb2.Info(), smb2.shareDir)
 	}
 	c2 := newTestClient(t, srv2)
@@ -412,7 +429,7 @@ func TestBackupLocationsDefaultViewAndAddSwitchDesktop(t *testing.T) {
 		t.Fatalf("old default flags after restart wrong: %v", locs2[defID])
 	}
 	// Old default data still exists untouched.
-	if b, _ := os.ReadFile(filepath.Join(def, ".guicang-devices", "dev-A", ".AllBackup", "20260101", "a.bin")); string(b) != "old data" {
+	if b, _ := os.ReadFile(filepath.Join(def, "pengpaiback", ".guicang-devices", "dev-A", ".AllBackup", "20260101", "a.bin")); string(b) != "old data" {
 		t.Fatal("old default data lost after switching to custom root")
 	}
 }
@@ -434,7 +451,7 @@ func TestBackupLocationAddNonDesktopDoesNotSignal(t *testing.T) {
 			t.Errorf("non-desktop mode created %s (err=%v)", name, err)
 		}
 	}
-	if app.cfg.BackupRoot != filepath.Join(cfg.ShareDir, "Backup") {
+	if app.cfg.BackupRoot != cfg.ShareDir {
 		t.Fatalf("non-desktop cfg.BackupRoot changed: %q", app.cfg.BackupRoot)
 	}
 	// A direct request to write the desktop restart signal must be refused too.
@@ -452,7 +469,7 @@ func TestBackupLocationValidationAndIdempotentSwitch(t *testing.T) {
 	_, srv, cfg := newPrefsApp(t, prefsAppOpts{desktop: true})
 	c := newTestClient(t, srv)
 	c.loadCSRF()
-	def := filepath.Join(cfg.ShareDir, "Backup")
+	def := cfg.ShareDir
 	existingFile := filepath.Join(t.TempDir(), "file.txt")
 	if err := os.WriteFile(existingFile, []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
@@ -549,7 +566,7 @@ func TestBackupLocationAddActivateFalseAndDeleteListOnly(t *testing.T) {
 	_, srv, cfg := newPrefsApp(t, prefsAppOpts{desktop: true})
 	c := newTestClient(t, srv)
 	c.loadCSRF()
-	def := filepath.Join(cfg.ShareDir, "Backup")
+	def := cfg.ShareDir
 
 	other := filepath.Join(t.TempDir(), "SavedOnly")
 	writeTreeFile(t, other, "keep/record.bin", []byte("do not delete me"))
@@ -601,7 +618,7 @@ func TestBackupLocationsProtectedFromRemoval(t *testing.T) {
 	_, srv, cfg := newPrefsApp(t, prefsAppOpts{desktop: true})
 	c := newTestClient(t, srv)
 	c.loadCSRF()
-	def := filepath.Join(cfg.ShareDir, "Backup")
+	def := cfg.ShareDir
 	defID := locationID(def)
 
 	// Default == current == active: never removable/deletable.
@@ -650,7 +667,7 @@ func TestBackupLocationsProtectedFromRemoval(t *testing.T) {
 	if status, m, _ := c.json(http.MethodDelete, "/api/v1/backup-locations/"+locationID(shareRoot)+"?deleteFiles=true&confirm=true", nil); status != http.StatusConflict || m["code"] != "location_protected" {
 		t.Fatalf("DELETE ancestor-of-backup-root = %d %v, want 409 location_protected", status, m)
 	}
-	if !plainDirExists(def) || !plainDirExists(filepath.Join(shareRoot, "Backup")) {
+	if !plainDirExists(def) || !plainDirExists(filepath.Join(shareRoot, "pengpaiback")) {
 		t.Fatal("ancestor guard failed; backup root was deleted")
 	}
 }
@@ -659,7 +676,7 @@ func TestBackupLocationDeleteFilesGuardsAndCounts(t *testing.T) {
 	_, srv, cfg := newPrefsApp(t, prefsAppOpts{desktop: true})
 	c := newTestClient(t, srv)
 	c.loadCSRF()
-	def := filepath.Join(cfg.ShareDir, "Backup")
+	def := cfg.ShareDir
 
 	a := filepath.Join(t.TempDir(), "ToDelete")
 	writeTreeFile(t, a, "a.bin", make([]byte, 100))
@@ -778,16 +795,17 @@ func TestBackupMigrationCopiesVerifiesAndKeepsSource(t *testing.T) {
 	app, srv, cfg := newPrefsApp(t, prefsAppOpts{desktop: true})
 	c := newTestClient(t, srv)
 	c.loadCSRF()
-	def := filepath.Join(cfg.ShareDir, "Backup")
-	// Realistic backup tree in the default root.
-	writeTreeFile(t, def, ".guicang-devices/Mi 12S--a1b2c3d4e5f6/.AllBackup/20261213_223000/descript.xml", []byte("<backup/>"))
-	writeTreeFile(t, def, ".guicang-devices/Mi 12S--a1b2c3d4e5f6/.AllBackup/20261213_223000/相册/照片 1.jpg", []byte("JPEGDATA-你好"))
-	writeTreeFile(t, def, ".guicang-trash/old/trash.bin", make([]byte, 333))
-	writeTreeFile(t, def, "extra-root-file.txt", []byte("root content"))
-	if err := os.MkdirAll(filepath.Join(def, "empty-folder"), 0o755); err != nil {
+	def := cfg.ShareDir
+	// Realistic backup tree in the default base's canonical Xiaomi root.
+	srcXiaomi := filepath.Join(def, "pengpaiback")
+	writeTreeFile(t, srcXiaomi, ".guicang-devices/Mi 12S--a1b2c3d4e5f6/.AllBackup/20261213_223000/descript.xml", []byte("<backup/>"))
+	writeTreeFile(t, srcXiaomi, ".guicang-devices/Mi 12S--a1b2c3d4e5f6/.AllBackup/20261213_223000/相册/照片 1.jpg", []byte("JPEGDATA-你好"))
+	writeTreeFile(t, srcXiaomi, ".guicang-trash/old/trash.bin", make([]byte, 333))
+	writeTreeFile(t, srcXiaomi, "extra-root-file.txt", []byte("root content"))
+	if err := os.MkdirAll(filepath.Join(srcXiaomi, "empty-folder"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	source := snapshotTree(t, def)
+	source := snapshotTree(t, srcXiaomi)
 	var wantFiles, wantBytes int64
 	for _, e := range source {
 		if e.Size >= 0 {
@@ -818,9 +836,9 @@ func TestBackupMigrationCopiesVerifiesAndKeepsSource(t *testing.T) {
 		t.Fatalf("migrated.target = %v", mig["target"])
 	}
 
-	// Target contains the complete tree; source is fully preserved.
-	gotTarget := snapshotTree(t, target)
-	gotSource := snapshotTree(t, def)
+	// Target's pengpaiback root contains the complete tree; source is preserved.
+	gotTarget := snapshotTree(t, filepath.Join(target, "pengpaiback"))
+	gotSource := snapshotTree(t, srcXiaomi)
 	if len(gotTarget) != len(source) {
 		t.Fatalf("target entries = %d, want %d\n%v", len(gotTarget), len(source), gotTarget)
 	}
@@ -837,15 +855,18 @@ func TestBackupMigrationCopiesVerifiesAndKeepsSource(t *testing.T) {
 			t.Errorf("source %q changed during migration: %+v", rel, gs)
 		}
 	}
-	// No staging directory left inside the target.
-	for _, e := range mustReadDir(t, target) {
+	// No staging directory left inside the target's Xiaomi root.
+	for _, e := range mustReadDir(t, filepath.Join(target, "pengpaiback")) {
 		if strings.HasPrefix(e.Name(), ".pengpai-migration-") {
 			t.Fatalf("staging directory left behind: %s", e.Name())
 		}
 	}
 	// The old root is still the active one until restart.
-	if root, err := app.storage.SelectedRoot(); err != nil || !sameBackupPath(root, def) {
+	if root, err := app.storage.SelectedRoot(); err != nil || !sameBackupPath(root, srcXiaomi) {
 		t.Fatalf("active root changed immediately after migration: %q %v", root, err)
+	}
+	if !plainDirExists(filepath.Join(target, "apple")) {
+		t.Fatal("migration did not prepare the target apple root")
 	}
 }
 
@@ -862,8 +883,9 @@ func TestBackupMigrationRefusesNonEmptyTargetAndNestedTargets(t *testing.T) {
 	_, srv, cfg := newPrefsApp(t, prefsAppOpts{desktop: true})
 	c := newTestClient(t, srv)
 	c.loadCSRF()
-	def := filepath.Join(cfg.ShareDir, "Backup")
-	writeTreeFile(t, def, ".guicang-devices/dev/.AllBackup/r/a.bin", []byte("source-data"))
+	def := cfg.ShareDir
+	srcXiaomi := filepath.Join(def, "pengpaiback")
+	writeTreeFile(t, srcXiaomi, ".guicang-devices/dev/.AllBackup/r/a.bin", []byte("source-data"))
 
 	// Non-empty target: reject with 409, leave both trees and prefs untouched.
 	nonEmpty := filepath.Join(t.TempDir(), "NonEmpty")
@@ -893,7 +915,7 @@ func TestBackupMigrationRefusesNonEmptyTargetAndNestedTargets(t *testing.T) {
 		t.Fatal("failed migration still saved the target location")
 	}
 	// Source untouched.
-	if b, err := os.ReadFile(filepath.Join(def, ".guicang-devices", "dev", ".AllBackup", "r", "a.bin")); err != nil || string(b) != "source-data" {
+	if b, err := os.ReadFile(filepath.Join(srcXiaomi, ".guicang-devices", "dev", ".AllBackup", "r", "a.bin")); err != nil || string(b) != "source-data" {
 		t.Fatalf("source changed after refused migration: %q %v", b, err)
 	}
 
@@ -906,8 +928,9 @@ func TestBackupMigrationRefusesNonEmptyTargetAndNestedTargets(t *testing.T) {
 	if _, err := os.Stat(nested); !os.IsNotExist(err) {
 		t.Fatal("nested target directory was created before rejection")
 	}
-	// Target that contains the source (the share root) is rejected too.
-	status, m, _ = c.json(http.MethodPost, "/api/v1/backup-locations", map[string]any{"path": cfg.ShareDir, "migrate": true})
+	// Target that contains the source/app data (an ancestor of the base) is
+	// rejected too.
+	status, m, _ = c.json(http.MethodPost, "/api/v1/backup-locations", map[string]any{"path": filepath.Dir(cfg.ShareDir), "migrate": true})
 	if status != http.StatusBadRequest || m["code"] != "invalid_path" {
 		t.Fatalf("migrate into ancestor of source = %d %v, want 400 invalid_path", status, m)
 	}
@@ -924,14 +947,14 @@ func TestBackupMigrationRefusesNonEmptyTargetAndNestedTargets(t *testing.T) {
 	if m["restartRequired"] != false || m["restartScheduled"] != false {
 		t.Fatalf("activate:false migration flags wrong: %v", m)
 	}
-	if b, _ := os.ReadFile(filepath.Join(emptyTarget, ".guicang-devices", "dev", ".AllBackup", "r", "a.bin")); string(b) != "source-data" {
+	if b, _ := os.ReadFile(filepath.Join(emptyTarget, "pengpaiback", ".guicang-devices", "dev", ".AllBackup", "r", "a.bin")); string(b) != "source-data" {
 		t.Fatal("activate:false migration did not copy the tree")
 	}
-	if _, err := os.Stat(filepath.Join(emptyTarget, "nested-target")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(emptyTarget, "pengpaiback", "nested-target")); !os.IsNotExist(err) {
 		t.Fatal("rejected nested target content leaked into a later migration")
 	}
 	// Source preserved throughout.
-	if !plainDirExists(filepath.Join(def, ".guicang-devices", "dev")) {
+	if !plainDirExists(filepath.Join(srcXiaomi, ".guicang-devices", "dev")) {
 		t.Fatal("source was removed by migration")
 	}
 }

@@ -44,6 +44,13 @@ type migrateCounts struct {
 // entries such as .guicang-devices and .guicang-trash) into target. The target
 // must already exist and be empty. Nothing in source is removed or modified.
 func migrateBackupTree(source, target string) (*migrationResult, error) {
+	return migrateBackupTreeSkipping(source, target, nil)
+}
+
+// migrateBackupTreeSkipping is migrateBackupTree with an optional predicate that
+// skips top-level source entries which must not be copied (for example owned
+// friendly-alias links, which are recreated at the destination on restart).
+func migrateBackupTreeSkipping(source, target string, skipTop func(name string, info os.FileInfo) bool) (*migrationResult, error) {
 	srcInfo, err := os.Lstat(source)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -76,7 +83,7 @@ func migrateBackupTree(source, target string) (*migrationResult, error) {
 	cleanup := func() { _ = safeRemoveAll(staging) }
 
 	counts := &migrateCounts{hashes: map[string]string{}}
-	if err := copyBackupTree(source, staging, "", counts); err != nil {
+	if err := copyBackupTree(source, staging, "", counts, skipTop); err != nil {
 		cleanup()
 		return nil, err
 	}
@@ -116,7 +123,7 @@ func migrateBackupTree(source, target string) (*migrationResult, error) {
 	}, nil
 }
 
-func copyBackupTree(src, dst, rel string, counts *migrateCounts) error {
+func copyBackupTree(src, dst, rel string, counts *migrateCounts, skipTop func(name string, info os.FileInfo) bool) error {
 	entries, err := os.ReadDir(src)
 	if err != nil {
 		return fmt.Errorf("读取源目录失败（%s）：%w", displayRel(rel), err)
@@ -133,6 +140,9 @@ func copyBackupTree(src, dst, rel string, counts *migrateCounts) error {
 		if err != nil {
 			return err
 		}
+		if rel == "" && skipTop != nil && skipTop(name, info) {
+			continue
+		}
 		switch {
 		case isLinkOrReparse(info):
 			return fmt.Errorf("%w（%s）", errMigrationUnsafeSource, childRel)
@@ -141,7 +151,7 @@ func copyBackupTree(src, dst, rel string, counts *migrateCounts) error {
 				return fmt.Errorf("创建目录失败（%s）：%w", childRel, err)
 			}
 			counts.dirs++
-			if err := copyBackupTree(s, d, childRel, counts); err != nil {
+			if err := copyBackupTree(s, d, childRel, counts, skipTop); err != nil {
 				return err
 			}
 			_ = os.Chtimes(d, info.ModTime(), info.ModTime())

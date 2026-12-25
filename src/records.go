@@ -494,6 +494,8 @@ func (s *Storage) Scan() (selectedRel, selectedPath string, res ScanResult) {
 
 // RecordsView scans and applies optional device/kind/status filters.
 func (s *Storage) RecordsView(device, kind, status string) RecordsView {
+	// Refresh friendly device alias dirs whenever records are refreshed.
+	s.SyncFriendlyAliases()
 	rel, abs, res := s.Scan()
 	view := RecordsView{
 		Selected: rel, SelectedPath: abs, GeneratedAt: res.ScannedAt,
@@ -526,6 +528,7 @@ func (s *Storage) RecordsView(device, kind, status string) RecordsView {
 
 // DevicesView returns devices plus the unfiltered summary.
 func (s *Storage) DevicesView() DevicesView {
+	s.SyncFriendlyAliases()
 	rel, abs, res := s.Scan()
 	return DevicesView{Selected: rel, SelectedPath: abs, GeneratedAt: res.ScannedAt, Devices: res.Devices, Summary: res.Summary, Warnings: res.Warnings}
 }

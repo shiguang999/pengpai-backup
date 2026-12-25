@@ -118,8 +118,11 @@ func validateDisplayName(raw string) (string, error) {
 
 // --- path helpers -----------------------------------------------------------
 
-// normalizeBackupRootPath validates an absolute backup-root candidate: absolute,
-// no ".." segments, control characters or NUL, and never a drive/volume root.
+// normalizeBackupRootPath validates an absolute base backup folder candidate:
+// absolute, no ".." segments, control characters or NUL, and never a
+// drive/volume/filesystem root itself. One-level bases such as E:\Pengpai are
+// valid: the canonical platform roots are <base>\pengpaiback and <base>\apple,
+// so the SMB helper's served parent (<base>) is never a drive root.
 func normalizeBackupRootPath(raw string) (string, error) {
 	p := strings.TrimSpace(raw)
 	if p == "" {
@@ -158,18 +161,6 @@ func normalizeBackupRootPath(raw string) (string, error) {
 		if strings.HasSuffix(rest, ":") {
 			return "", errors.New("不能选择磁盘根目录")
 		}
-	}
-	// The SMB helper exports the *parent* of the managed backup root as its
-	// share root. A backup root directly below a drive/volume/filesystem root
-	// (e.g. E:\pengpaiback) would therefore make the helper serve E:\ (or a UNC
-	// share root), which it refuses to do (exit code 2, "is a filesystem
-	// root"). Require at least two path levels so the served parent is a real
-	// directory. Example accepted root: E:\Pengpai\pengpaiback.
-	if isVolumeRootPath(filepath.Dir(clean)) {
-		if runtime.GOOS == "windows" {
-			return "", errors.New("备份位置至少需要两级目录（例如 E:\\Pengpai\\pengpaiback），不能直接放在盘符根下")
-		}
-		return "", errors.New("备份位置至少需要两级目录（例如 /data/pengpai/backup），不能直接放在文件系统根目录下")
 	}
 	return clean, nil
 }
@@ -829,33 +820,141 @@ func (s *uiSettingsStore) RemoveLocation(id string) (desktopLocation, bool, erro
 	return out, found, nil
 }
 
-// --- startup backup-root resolution -----------------------------------------
-
-// backupRootResolution is the outcome of resolving the persisted backup root
-// against the legacy default before storage/SMB are created.
-type backupRootResolution struct {
-	Root     string // effective backup root for this run
-	Default  string // legacy default (<shareDir>\Backup)
-	Custom   bool   // effective root differs from the default
-	Fallback bool   // saved root was unusable; default was chosen
-	Warning  string
+// MigrateBackupLocations rewrites every saved location path through fn,
+// recomputes its stable id and drops entries that collapse onto the same base
+// folder (native.7 saved both desktop.backupRoot and locations with the Xiaomi
+// child root; after reinterpreting them as base folders they become duplicates).
+func (s *uiSettingsStore) MigrateBackupLocations(fn func(string) string) error {
+	if s == nil || fn == nil {
+		return nil
+	}
+	return s.mutate(func(f *uiSettingsFile) (bool, error) {
+		changed := false
+		seen := map[string]bool{}
+		out := make([]desktopLocation, 0, len(f.Desktop.Locations))
+		for _, loc := range f.Desktop.Locations {
+			oldPath := loc.Path
+			np := strings.TrimSpace(fn(oldPath))
+			if np == "" {
+				np = strings.TrimSpace(oldPath)
+			}
+			nid := locationID(np)
+			if np != oldPath {
+				loc.Path = np
+				changed = true
+			}
+			if loc.ID != nid {
+				loc.ID = nid
+				changed = true
+			}
+			if seen[nid] {
+				changed = true
+				continue
+			}
+			seen[nid] = true
+			out = append(out, loc)
+		}
+		if changed {
+			f.Desktop.Locations = out
+		}
+		return changed, nil
+	})
 }
 
-// resolveStartupBackupRoot decides cfg.BackupRoot. Rules:
-//   - no saved root: the legacy default is used (created if missing);
-//   - saved root valid (or creatable): it becomes the root;
-//   - saved root unusable: clearly fall back to the default, which is created
-//     when missing, so existing real data under the default stays reachable.
+// basePathForStoredLocation maps a persisted location path onto the unified
+// base backup folder. The old default <share>\Backup maps to <share>; native.7
+// child roots (<base>\pengpaiback or <base>\apple) map to their parent; legacy
+// custom roots with a direct .guicang-devices stay put as their own base.
+func basePathForStoredLocation(p, shareDir string) string {
+	p = strings.TrimSpace(p)
+	if p == "" {
+		return ""
+	}
+	if strings.TrimSpace(shareDir) != "" && sameBackupPath(p, filepath.Join(filepath.Clean(shareDir), "Backup")) {
+		return filepath.Clean(shareDir)
+	}
+	if l, err := deriveBackupLayout(p); err == nil {
+		return l.BaseRoot
+	}
+	if c, err := normalizeBackupRootPath(p); err == nil {
+		return c
+	}
+	return filepath.Clean(p)
+}
+
+// --- startup backup-root resolution -----------------------------------------
+
+// backupRootResolution is the outcome of resolving the persisted backup base
+// against defaults/legacy layouts before storage/SMB are created.
+type backupRootResolution struct {
+	Root     string       // effective BASE backup folder for this run
+	Default  string       // default base (the share dir)
+	Custom   bool         // effective base differs from the default base
+	Fallback bool         // saved root was unusable; the default was chosen
+	Warning  string       // non-fatal warning(s) to surface
+	Layout   backupLayout // effective unified layout (Xiaomi/Apple roots, legacy flags)
+}
+
+// resolveStartupBackupRoot decides cfg.BackupRoot (the unified base folder).
+// Rules:
+//   - no saved root: fresh default base = <shareDir>; if the old default
+//     <shareDir>\Backup contains Xiaomi/Apple data it is upgraded in place
+//     (legacy Xiaomi root kept, Apple backs migrated), so nothing disappears;
+//   - saved root is the old default <shareDir>\Backup: same upgrade mapping;
+//   - saved root is a native.7 child root <base>\pengpaiback: base = parent,
+//     Xiaomi root stays exactly there; <pengpaiback>\apple is migrated to
+//     <base>\apple when it contains Apple backups;
+//   - other saved paths: treated as base folders (legacy roots with a direct
+//     .guicang-devices are kept in place);
+//   - unusable saved roots fall back clearly to the default.
 func resolveStartupBackupRoot(savedRoot, defaultRoot, dataDir, protocolDir string, log *AppLog) backupRootResolution {
-	res := backupRootResolution{Default: defaultRoot}
-	fail := func(warn string) backupRootResolution {
-		res.Root = defaultRoot
-		res.Fallback = true
-		res.Custom = false
-		res.Warning = warn
-		if derr := ensureBackupDir(defaultRoot); derr != nil {
-			res.Warning += "；默认备份目录无法使用：" + derr.Error()
+	legacyDefault := filepath.Clean(defaultRoot)
+	defaultBase := filepath.Dir(legacyDefault)
+	res := backupRootResolution{Default: defaultBase}
+	note := func(warning string) {
+		if warning != "" {
+			res.Warning = warning
 		}
+		if res.Warning != "" && log != nil {
+			log.Warnf("preferences: %s", res.Warning)
+		}
+	}
+	apply := func(l backupLayout, custom bool) backupRootResolution {
+		res.Custom = custom
+		res.Root = l.BaseRoot
+		res.Layout = l
+		res.Warning = strings.Join(l.Warnings, "；")
+		note("")
+		return res
+	}
+	upgradeDefault := func(custom bool) backupRootResolution {
+		l := layoutForUpgradeDefault(defaultBase)
+		l = migrateLegacyAppleRoot(l, log)
+		if err, warns := ensureLayoutDirs(l); err != nil {
+			res.Root = l.BaseRoot
+			res.Layout = l
+			res.Warning = "默认备份目录无法使用：" + err.Error()
+			note("")
+			return res
+		} else {
+			l.Warnings = append(l.Warnings, warns...)
+		}
+		res = apply(l, custom)
+		return res
+	}
+	fail := func(warn string) backupRootResolution {
+		res.Fallback = true
+		res.Warning = warn
+		l := layoutForUpgradeDefault(defaultBase)
+		l = migrateLegacyAppleRoot(l, log)
+		if err, warns := ensureLayoutDirs(l); err != nil {
+			res.Warning += "；默认备份目录无法使用：" + err.Error()
+		} else {
+			l.Warnings = append(l.Warnings, warns...)
+		}
+		res.Root = l.BaseRoot
+		res.Layout = l
+		res.Custom = false
 		if log != nil {
 			log.Warnf("preferences: %s", res.Warning)
 		}
@@ -863,28 +962,56 @@ func resolveStartupBackupRoot(savedRoot, defaultRoot, dataDir, protocolDir strin
 	}
 	saved := strings.TrimSpace(savedRoot)
 	if saved == "" {
-		res.Root = defaultRoot
-		if derr := ensureBackupDir(defaultRoot); derr != nil {
-			res.Warning = "默认备份目录无法使用：" + derr.Error()
+		// Old default with real data: upgrade in place. If the new layout
+		// already has data (pengpaiback) prefer it and keep the old dir as-is.
+		if hasLegacyDefaultData(legacyDefault) && !plainDirExists(filepath.Join(defaultBase, xiaomiPlatformDirName)) {
+			return upgradeDefault(false)
+		}
+		l := newBackupLayout(defaultBase, filepath.Join(defaultBase, xiaomiPlatformDirName), filepath.Join(defaultBase, appleDirName), false)
+		if hasLegacyDefaultData(legacyDefault) {
+			l.Warnings = append(l.Warnings, fmt.Sprintf("检测到旧版默认备份目录 %q 仍保留在磁盘上；当前使用新布局 %q", legacyDefault, defaultBase))
+		}
+		l = migrateLegacyAppleRoot(l, log)
+		if err, warns := ensureLayoutDirs(l); err != nil {
+			res.Root = l.BaseRoot
+			res.Layout = l
+			res.Warning = "默认备份目录无法使用：" + err.Error()
 			if log != nil {
 				log.Warnf("preferences: %s", res.Warning)
 			}
+			return res
+		} else {
+			l.Warnings = append(l.Warnings, warns...)
 		}
-		return res
+		return apply(l, false)
+	}
+	if sameBackupPath(saved, legacyDefault) {
+		return upgradeDefault(false)
 	}
 	clean, err := normalizeBackupRootPath(saved)
 	if err != nil {
-		return fail(fmt.Sprintf("已保存的备份目录 %q 不合法（%v），已回退到默认目录 %q", saved, err, defaultRoot))
+		return fail(fmt.Sprintf("已保存的备份目录 %q 不合法（%v），已回退到默认目录 %q", saved, err, defaultBase))
 	}
 	if terr := validateBackupTargetAgainst(clean, dataDir, protocolDir); terr != nil {
-		return fail(fmt.Sprintf("已保存的备份目录 %q 不可用（%v），已回退到默认目录 %q", clean, terr, defaultRoot))
+		return fail(fmt.Sprintf("已保存的备份目录 %q 不可用（%v），已回退到默认目录 %q", clean, terr, defaultBase))
 	}
-	if eerr := ensureBackupDir(clean); eerr != nil {
-		return fail(fmt.Sprintf("已保存的备份目录 %q 不可用（%v），已回退到默认目录 %q", clean, eerr, defaultRoot))
+	l, derr := deriveBackupLayout(clean)
+	if derr != nil {
+		return fail(fmt.Sprintf("已保存的备份目录 %q 不可用（%v），已回退到默认目录 %q", clean, derr, defaultBase))
 	}
-	res.Root = clean
-	res.Custom = !sameBackupPath(clean, defaultRoot)
-	return res
+	l = migrateLegacyAppleRoot(l, log)
+	if err, warns := ensureLayoutDirs(l); err != nil {
+		return fail(fmt.Sprintf("已保存的备份目录 %q 不可用（%v），已回退到默认目录 %q", clean, err, defaultBase))
+	} else {
+		l.Warnings = append(l.Warnings, warns...)
+	}
+	return apply(l, !sameBackupPath(l.BaseRoot, defaultBase))
+}
+
+// hasLegacyDefaultData reports whether the old default <share>\Backup holds
+// Xiaomi backups (.guicang-devices) or Apple backups (Backup\apple\<UDID>).
+func hasLegacyDefaultData(legacyDefault string) bool {
+	return hasDevices(legacyDefault) || appleRootHasBackupDirs(filepath.Join(legacyDefault, appleDirName))
 }
 
 // validateBackupTargetAgainst rejects directories that are unsafe to use as a

@@ -67,11 +67,10 @@ func (m *AppleManager) StartBackup(udid string, full bool) (Task, error) {
 	if m.storage == nil {
 		return Task{}, newAppleError(409, "no_storage_selected", "尚未选择备份目录，请先在“存储”中选择或新建备份目录")
 	}
-	root, serr := m.storage.SelectedRoot()
+	appleRoot, serr := m.storage.AppleRoot()
 	if serr != nil {
 		return Task{}, appleStorageErr(serr)
 	}
-	appleRoot := filepath.Join(root, appleDirName)
 	runner := appleRunnerFor(m.runner, bins)
 
 	// `idevice_id -l` tells us both whether the device service works and which
@@ -140,7 +139,7 @@ func (m *AppleManager) StartBackup(udid string, full bool) (Task, error) {
 	m.logf("backup starting udid=%s full=%v task=%s", udid, full, job.taskID)
 
 	launched = true
-	go m.runAppleBackup(job, appleRoot, root, runner)
+	go m.runAppleBackup(job, appleRoot, m.storage.BaseRoot(), runner)
 	return task, nil
 }
 
@@ -216,6 +215,13 @@ func (m *AppleManager) runAppleBackup(job *appleJob, appleRoot, storageRoot stri
 
 	backup := m.scanAppleUDIDDir(appleRoot, job.udid)
 	detail := appleJoinTail(tailCopy, 600, appleRoot, storageRoot)
+	// After the tool has written the canonical UDID dir, recreate the friendly
+	// alias from the most specific device name known (metadata or live info).
+	aliasName := job.deviceName
+	if backup.DeviceName != "" && backup.DeviceName != job.udid {
+		aliasName = backup.DeviceName
+	}
+	m.syncAppleAlias(appleRoot, job.udid, aliasName)
 
 	finish := func(state, errMsg, summary string, apply func(*Task)) {
 		if a := m.automationRef(); a != nil {

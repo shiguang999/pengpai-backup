@@ -70,7 +70,7 @@ def main() -> int:
             except Exception:
                 pass
             time.sleep(0.2)
-        s.check("native.7 server healthy", isinstance(health, dict) and health.get("version") == "1.1.36-native.7" and health.get("status") == "ok", health)
+        s.check("native.9 server healthy", isinstance(health, dict) and health.get("version") == "1.1.36-native.9" and health.get("status") == "ok", health)
         _, caps, _ = s.request("GET", "/api/v1/capabilities")
         s.csrf = (caps.get("auth") or {}).get("csrfToken", "")
         feat = caps.get("features") or {}
@@ -78,7 +78,8 @@ def main() -> int:
         _, html, _ = s.request("GET", "/")
         s.check("UI contains four new tabs", isinstance(html, str) and all(x in html for x in ("自动保留", "任务", "云设备", "跨设备还原")), "missing tab label")
 
-        root = share / "Backup"
+        # Unified native.8 layout: fresh base is share-dir; Xiaomi lives under pengpaiback.
+        root = share / "pengpaiback"
         d1 = "Xiaomi 15 Ultra--" + DEV1
         d2 = "Redmi Note--" + DEV2
         for name, kind, size in (

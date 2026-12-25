@@ -433,7 +433,7 @@ func containsArgPair(args []string, flag, value string) bool {
 func TestResolveStartupBackupRoot(t *testing.T) {
 	logFor := func(t *testing.T, dir string) *AppLog { return quietLog(t, filepath.Join(dir, "logs")) }
 
-	t.Run("no saved root uses legacy default and creates it", func(t *testing.T) {
+	t.Run("no saved root uses default base and creates platform roots", func(t *testing.T) {
 		root := t.TempDir()
 		dataDir := filepath.Join(root, "data")
 		shareDir := filepath.Join(root, "share")
@@ -441,11 +441,19 @@ func TestResolveStartupBackupRoot(t *testing.T) {
 		_ = os.MkdirAll(shareDir, 0o755)
 		def := filepath.Join(shareDir, "Backup")
 		res := resolveStartupBackupRoot("", def, dataDir, filepath.Join(dataDir, "protocol"), logFor(t, dataDir))
-		if res.Root != def || res.Fallback || res.Custom {
-			t.Fatalf("resolution = %+v, want default root, no fallback/custom", res)
+		if res.Root != shareDir || res.Fallback || res.Custom {
+			t.Fatalf("resolution = %+v, want default base %q, no fallback/custom", res, shareDir)
 		}
-		if !plainDirExists(def) {
-			t.Fatalf("default backup root was not created: %s", def)
+		if res.Layout.XiaomiRoot != filepath.Join(shareDir, "pengpaiback") || res.Layout.AppleRoot != filepath.Join(shareDir, "apple") {
+			t.Fatalf("fresh layout = %+v, want <share>\\pengpaiback and <share>\\apple", res.Layout)
+		}
+		for _, d := range []string{filepath.Join(shareDir, "pengpaiback"), filepath.Join(shareDir, "pengpaiback", devicesDirName), filepath.Join(shareDir, "apple")} {
+			if !plainDirExists(d) {
+				t.Fatalf("platform directory was not created: %s", d)
+			}
+		}
+		if _, err := os.Lstat(def); !os.IsNotExist(err) {
+			t.Fatalf("fresh default must not create legacy %s (err=%v)", def, err)
 		}
 	})
 
@@ -457,11 +465,17 @@ func TestResolveStartupBackupRoot(t *testing.T) {
 		_ = os.MkdirAll(filepath.Join(def, ".guicang-devices", "dev"), 0o755)
 		_ = os.WriteFile(filepath.Join(def, "keep.txt"), []byte("real data"), 0o644)
 		res := resolveStartupBackupRoot("", def, dataDir, filepath.Join(dataDir, "protocol"), logFor(t, dataDir))
-		if res.Root != def || res.Fallback {
+		if res.Root != shareDir || res.Fallback || res.Layout.XiaomiRoot != def || !res.Layout.LegacyXiaomiRoot {
 			t.Fatalf("resolution = %+v", res)
 		}
 		if b, _ := os.ReadFile(filepath.Join(def, "keep.txt")); string(b) != "real data" {
 			t.Fatal("existing default data was touched")
+		}
+		if !plainDirExists(filepath.Join(shareDir, "apple")) {
+			t.Fatal("upgrade did not create <share>\\apple")
+		}
+		if _, err := os.Lstat(filepath.Join(shareDir, "pengpaiback")); !os.IsNotExist(err) {
+			t.Fatalf("legacy upgrade created an empty pengpaiback sibling (err=%v)", err)
 		}
 	})
 
@@ -478,6 +492,14 @@ func TestResolveStartupBackupRoot(t *testing.T) {
 		}
 		if !plainDirExists(custom) {
 			t.Fatalf("custom backup root was not created: %s", custom)
+		}
+		if res.Layout.XiaomiRoot != filepath.Join(custom, "pengpaiback") || res.Layout.AppleRoot != filepath.Join(custom, "apple") {
+			t.Fatalf("custom layout = %+v", res.Layout)
+		}
+		for _, d := range []string{filepath.Join(custom, "pengpaiback"), filepath.Join(custom, "apple")} {
+			if !plainDirExists(d) {
+				t.Fatalf("custom platform dir was not created: %s", d)
+			}
 		}
 	})
 
@@ -525,8 +547,11 @@ func TestResolveStartupBackupRoot(t *testing.T) {
 				_ = os.WriteFile(filepath.Join(def, "precious.bin"), []byte("keep"), 0o644)
 				saved := tc.saved(root)
 				res := resolveStartupBackupRoot(saved, def, dataDir, filepath.Join(dataDir, "protocol"), logFor(t, dataDir))
-				if res.Root != def || !res.Fallback || res.Custom {
-					t.Fatalf("resolution = %+v, want fallback to default", res)
+				if res.Root != filepath.Dir(def) || !res.Fallback || res.Custom {
+					t.Fatalf("resolution = %+v, want fallback to default base %q", res, filepath.Dir(def))
+				}
+				if res.Layout.XiaomiRoot != def || !res.Layout.LegacyXiaomiRoot {
+					t.Fatalf("fallback layout = %+v, want legacy Xiaomi root %q preserved", res.Layout, def)
 				}
 				if res.Warning == "" {
 					t.Fatal("fallback must carry a clear warning")
@@ -543,8 +568,11 @@ func TestResolveStartupBackupRoot(t *testing.T) {
 		dataDir := filepath.Join(root, "data")
 		def := filepath.Join(root, "share", "Backup")
 		res := resolveStartupBackupRoot(def, def, dataDir, filepath.Join(dataDir, "protocol"), logFor(t, dataDir))
-		if res.Root != def || res.Custom || res.Fallback {
+		if res.Root != filepath.Dir(def) || res.Custom || res.Fallback {
 			t.Fatalf("resolution = %+v", res)
+		}
+		if res.Layout.XiaomiRoot != filepath.Join(filepath.Dir(def), "pengpaiback") {
+			t.Fatalf("saved old-default path with no data must map to the fresh layout: %+v", res.Layout)
 		}
 	})
 }
@@ -566,58 +594,65 @@ func TestStorageAndSMBFollowCustomBackupRoot(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewStorageForBackupRoot: %v", err)
 	}
-	if st.ShareDir() != filepath.Dir(custom) {
-		t.Fatalf("ShareDir = %q, want parent %q", st.ShareDir(), filepath.Dir(custom))
+	if st.ShareDir() != custom {
+		t.Fatalf("ShareDir = %q, want base %q", st.ShareDir(), custom)
 	}
-	if st.SelectedRel() != "MyBackup" {
-		t.Fatalf("forced SelectedRel = %q, want MyBackup", st.SelectedRel())
+	if st.SelectedRel() != "pengpaiback" {
+		t.Fatalf("forced SelectedRel = %q, want pengpaiback", st.SelectedRel())
+	}
+	xiaomiRoot := filepath.Join(custom, "pengpaiback")
+	if st.BaseRoot() != custom || st.EffectiveLayout().XiaomiRoot != xiaomiRoot || st.EffectiveLayout().AppleRoot != filepath.Join(custom, "apple") {
+		t.Fatalf("unified layout not derived from custom base: %+v", st.EffectiveLayout())
 	}
 	// settings.json was rewritten with the forced rel.
 	var saved persistedSettings
 	if raw, err := os.ReadFile(filepath.Join(dataDir, "settings.json")); err == nil {
 		_ = json.Unmarshal(raw, &saved)
 	}
-	if saved.SelectedRel != "MyBackup" {
-		t.Fatalf("settings.json selectedRel = %q, want MyBackup", saved.SelectedRel)
+	if saved.SelectedRel != "pengpaiback" {
+		t.Fatalf("settings.json selectedRel = %q, want pengpaiback", saved.SelectedRel)
 	}
 	gotRoot, err := st.SelectedRoot()
 	if err != nil {
 		t.Fatalf("SelectedRoot: %v", err)
 	}
-	if !sameBackupPath(gotRoot, custom) {
-		t.Fatalf("SelectedRoot = %q, want %q", gotRoot, custom)
+	if !sameBackupPath(gotRoot, xiaomiRoot) {
+		t.Fatalf("SelectedRoot = %q, want %q", gotRoot, xiaomiRoot)
 	}
 	// The legacy storage API must not switch away from the configured root...
 	if _, err := st.Select("Backup", true); err == nil {
 		t.Fatal("managed storage accepted a selection other than the configured backup root")
 	}
-	if st.SelectedRel() != "MyBackup" {
+	if st.SelectedRel() != "pengpaiback" {
 		t.Fatalf("selection changed after rejected Select: %q", st.SelectedRel())
 	}
 	// ...but re-selecting the configured basename works.
-	if _, err := st.Select("MyBackup", true); err != nil {
+	if _, err := st.Select("pengpaiback", true); err != nil {
 		t.Fatalf("Select(configured basename): %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(custom, devicesDirName)); err != nil {
+	if _, err := os.Stat(filepath.Join(xiaomiRoot, devicesDirName)); err != nil {
 		t.Fatalf("managed marker missing in custom root: %v", err)
 	}
 	// View must not scan siblings; it lists only the configured candidate.
 	view := st.View()
-	if view.Selected != "MyBackup" || len(view.Candidates) != 1 || view.Candidates[0].Rel != "MyBackup" || !view.Candidates[0].Selected {
+	if view.Selected != "pengpaiback" || len(view.Candidates) != 1 || view.Candidates[0].Rel != "pengpaiback" || !view.Candidates[0].Selected {
 		t.Fatalf("managed storage view mismatch: selected=%q candidates=%+v", view.Selected, view.Candidates)
+	}
+	if view.BasePath != custom || view.XiaomiRoot != xiaomiRoot || view.AppleRoot != filepath.Join(custom, "apple") {
+		t.Fatalf("storage view platform roots wrong: %+v", view)
 	}
 
 	cfg := Config{DataDir: dataDir, ShareDir: filepath.Join(root, "share"), BackupRoot: custom}
 	smb := newSMBRuntime(cfg, log)
 	info := smb.Info()
-	if !sameBackupPath(info.Root, custom) {
-		t.Fatalf("SMBInfo.Root = %q, want %q", info.Root, custom)
+	if !sameBackupPath(info.Root, xiaomiRoot) {
+		t.Fatalf("SMBInfo.Root = %q, want %q", info.Root, xiaomiRoot)
 	}
-	if info.Directory != "MyBackup" {
-		t.Fatalf("SMBInfo.Directory = %q, want custom basename MyBackup", info.Directory)
+	if info.Directory != "pengpaiback" {
+		t.Fatalf("SMBInfo.Directory = %q, want pengpaiback", info.Directory)
 	}
-	if smb.shareDir != filepath.Dir(custom) {
-		t.Fatalf("SMB served parent = %q, want %q", smb.shareDir, filepath.Dir(custom))
+	if smb.shareDir != custom {
+		t.Fatalf("SMB served parent = %q, want base %q", smb.shareDir, custom)
 	}
 	// config mirrors what Start() writes: localRoot=custom, directory=basename,
 	// and the helper would be launched with -serve-root=parent.
@@ -635,11 +670,11 @@ func TestSMBRuntimeDefaultRootStillBackup(t *testing.T) {
 	cfg := Config{DataDir: filepath.Join(root, "data"), ShareDir: shareDir} // BackupRoot unset -> legacy default
 	log := quietLog(t, filepath.Join(root, "data", "logs"))
 	smb := newSMBRuntime(cfg, log)
-	if !sameBackupPath(smb.root, filepath.Join(shareDir, "Backup")) {
+	if !sameBackupPath(smb.root, filepath.Join(shareDir, "pengpaiback")) {
 		t.Fatalf("default SMB root = %q", smb.root)
 	}
-	if info := smb.Info(); info.Directory != "Backup" {
-		t.Fatalf("default SMB directory = %q, want Backup", info.Directory)
+	if info := smb.Info(); info.Directory != "pengpaiback" {
+		t.Fatalf("default SMB directory = %q, want pengpaiback", info.Directory)
 	}
 }
 
@@ -658,8 +693,8 @@ func TestParseConfigDesktopFlags(t *testing.T) {
 	if cfg.WebListen != "127.0.0.1:8080" {
 		t.Fatalf("default web-listen = %q", cfg.WebListen)
 	}
-	if cfg.BackupRoot != filepath.Join(cfg.ShareDir, "Backup") {
-		t.Fatalf("default BackupRoot = %q", cfg.BackupRoot)
+	if cfg.BackupRoot != cfg.ShareDir || cfg.XiaomiRoot != filepath.Join(cfg.ShareDir, "pengpaiback") || cfg.AppleRoot != filepath.Join(cfg.ShareDir, "apple") {
+		t.Fatalf("default unified roots = base %q xiaomi %q apple %q", cfg.BackupRoot, cfg.XiaomiRoot, cfg.AppleRoot)
 	}
 
 	cfg2, _, err := parseConfig([]string{"--desktop", "--listen", "127.0.0.1:18099", "--web-listen", "127.0.0.1:18098", "--data-dir", filepath.Join(dir, "d2")}, &strings.Builder{}, &strings.Builder{})

@@ -10,8 +10,11 @@
 - USB 设备发现/信息（`idevice_id -l`、`ideviceinfo`）与离线已备份设备列表。
 - 为**每台不同 UDID** 独立开始增量或完整备份；默认最多 2 台 Apple 设备并行
   （`PENGPAI_APPLE_MAX_CONCURRENT`，范围1–8），同一 UDID 同时只允许一个任务。
-- 标准 iOS 备份根：`<当前备份位置>\apple\<UDID>\`（例如默认
-  `%LOCALAPPDATA%\Pengpai\share\Backup\apple\00008110-...\`），与小米目录完全分开。
+- 标准 iOS 备份根：`<统一备份根目录>\apple\<UDID>\`（例如配置 `E:\Pengpai\` 后规范目录为
+  `E:\Pengpai\apple\00008110-...\`），与小米 `<根>\pengpaiback` 完全分开。连接/发现设备或
+  备份元数据可用后，后端自动创建友好别名 `E:\Pengpai\apple\<设备名>\`（如 `iPhone 15`），
+  它是指向真实 UDID 目录的 junction/symlink，不重复占用空间。小米同理：
+  `E:\Pengpai\pengpaiback\<设备名>\` → `.guicang-devices\<设备名>--<ID>`。
 - Apple 页面列出所有在线/离线设备、真实备份历史/大小/文件数/完整性；概览与全部设备
   混排小米、Apple 真实设备，不展示假设备或假备份。
 - Go 任务历史 source=`apple`，记录进度百分比/错误/完成状态；非用户主动停止时
@@ -37,6 +40,21 @@ Windows 上 `libimobiledevice` 工具通过 Apple Mobile Device Service / usbmux
 从 Apple 官方渠道安装 Apple Devices 或 iTunes，确认系统服务
 `Apple Mobile Device Service` 正在运行；然后用数据线连接 iPhone，解锁并点「信任」。
 不需要安装 fnOS，也不需要运行参考 FPK。
+
+Windows 11/10 已带 winget 时，可直接安装 Apple 官方的 Mobile Device Support 组件
+（仅安装驱动/USB 服务，不必安装完整 iTunes）：
+
+```powershell
+winget install --id Apple.AppleMobileDeviceSupport --exact `
+  --accept-package-agreements --accept-source-agreements
+Get-Service 'Apple Mobile Device Service' | Select Name,Status,StartType
+```
+
+本机已通过该方式安装 `Apple Mobile Device Support 19.4.0.10`，服务为 Running；随后实际
+运行中的 app `GET /api/v1/platforms` 从 `driver_missing` 变为 `ready`，
+`idevice_id.exe -l` 退出码0（开发机当时没有插 iPhone，所以 connected 为空）。
+安装后刷新 Apple 页即可，不需要重启电脑；若仍显示 `driver_missing`，检查服务是否被
+组策略/安全软件停止，或在服务管理器手动启动并查看 `driverError`。
 
 ### B. 上游 libimobiledevice 工具（二选一）
 
@@ -113,8 +131,9 @@ Apple 子进程（MVP 限制），应用关闭时会取消并等待。
    直接运行 `apple-kit\bin\idevice_id.exe -l` 应列出 UDID。
 3. USB 连接并解锁/信任；页面 Apple 页出现设备卡，显示真实型号/名称/系统版本。
 4. 点「增量备份」或「完整备份」；后端日志应显示任务开始/进度/完成，任务历史 source=apple。
-5. 检查 `<当前备份位置>\apple\<UDID>\` 出现 `Manifest.db`、`Manifest.plist`、
-   `Status.plist`、`Info.plist`，API `complete=true`、bytes/files 合理；不要手动编辑备份。
+5. 检查 `<备份根>\apple\<UDID>\`（或友好别名 `<根>\apple\<设备名>\`）出现 `Manifest.db`、
+   `Manifest.plist`、`Status.plist`、`Info.plist`，API `complete=true`、bytes/files 合理；
+   不要手动编辑备份。
 6. 拔线后刷新应保留离线设备和备份；插第二台 iPhone（不同 UDID）应各自建卡、目录、
    任务，可分别/并行发起；第二台不会覆盖第一台。
 7. 加密备份当前不支持：iPhone 设置 → 通用 → 传输或还原 iPhone → 本机备份加密关闭后

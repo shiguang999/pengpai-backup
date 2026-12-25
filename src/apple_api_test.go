@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -87,6 +88,25 @@ func appleAPITaskByID(t *testing.T, m map[string]any, id string) map[string]any 
 	return nil
 }
 
+func TestXiaomiPlatformReadiness(t *testing.T) {
+	cases := []struct {
+		protocol, smb bool
+		status        string
+		want          string
+	}{
+		{true, true, "ready", "工具已就绪"},
+		{false, true, "not_ready", "Python 协议运行时不可用"},
+		{true, false, "not_ready", "SMB 助手缺失"},
+		{false, false, "not_ready", "SMB 助手缺失"},
+	}
+	for _, tc := range cases {
+		status, summary, _ := xiaomiPlatformStatus(tc.protocol, tc.smb)
+		if status != tc.status || !strings.Contains(summary, tc.want) {
+			t.Errorf("xiaomiPlatformStatus(%v,%v)=(%q,%q), want status=%q containing %q", tc.protocol, tc.smb, status, summary, tc.status, tc.want)
+		}
+	}
+}
+
 func TestApplePlatformsAPI(t *testing.T) {
 	platforms := func(t *testing.T, client *testClient) []map[string]any {
 		t.Helper()
@@ -110,10 +130,10 @@ func TestApplePlatformsAPI(t *testing.T) {
 	checkStatic := func(t *testing.T, ps []map[string]any) (apple map[string]any) {
 		t.Helper()
 		xiaomi, apple, harmony := ps[0], ps[1], ps[2]
-		if xiaomi["id"] != "xiaomi" || xiaomi["name"] != "小米" || xiaomi["status"] != "supported" {
+		if xiaomi["id"] != "xiaomi" || xiaomi["name"] != "小米" || xiaomi["status"] != "not_ready" {
 			t.Errorf("xiaomi = %v", xiaomi)
 		}
-		if xiaomi["summary"] != "已支持 Xiaomi 协议备份/恢复" {
+		if !strings.Contains(fmt.Sprint(xiaomi["summary"]), "未就绪") {
 			t.Errorf("xiaomi summary = %v", xiaomi["summary"])
 		}
 		xc := appleJSONMap(t, xiaomi["capabilities"])

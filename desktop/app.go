@@ -285,6 +285,7 @@ func (a *App) initWebView() {
 	a.webUserDataDir = filepath.Join(localAppData, "Pengpai", "desktop-webview")
 	a.logf("webview2 runtime: %s", webViewRuntimeVersion())
 	a.logf("webview2 user data dir: %s", a.webUserDataDir)
+	a.logf("webview2 additional browser arguments: %q", webviewBrowserArguments())
 
 	w, err := newWebView(a.mainHwnd, a.webUserDataDir, a.opts.debug)
 	if err != nil {

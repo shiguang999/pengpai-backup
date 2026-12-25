@@ -85,12 +85,20 @@ type smbStorageConfig struct {
 var errSMBDisabled = errors.New("SMB helper disabled by PENGPAI_SMB")
 
 func newSMBRuntime(cfg Config, log *AppLog) *SMBRuntime {
-	// The logical storage root is the configured backup root (default
-	// <share-dir>\Backup). The helper serves its parent, and the DFS directory
-	// name is the root's basename, so a custom backup root keeps working.
-	root := strings.TrimSpace(cfg.BackupRoot)
+	// The logical storage root is the Xiaomi canonical root (base\pengpaiback in
+	// the unified layout, or a legacy root kept in place). The helper serves its
+	// parent and the DFS directory name is the root's basename.
+	root := strings.TrimSpace(cfg.XiaomiRoot)
 	if root == "" {
-		root = filepath.Join(cfg.ShareDir, "Backup")
+		if base := strings.TrimSpace(cfg.BackupRoot); base != "" {
+			if l, lerr := deriveBackupLayout(base); lerr == nil {
+				root = l.XiaomiRoot
+			} else {
+				root = base
+			}
+		} else {
+			root = filepath.Join(cfg.ShareDir, xiaomiPlatformDirName)
+		}
 	}
 	if abs, err := filepath.Abs(root); err == nil {
 		root = abs

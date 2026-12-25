@@ -18,15 +18,35 @@ type applePlatformView struct {
 	Detail       string          `json:"detail,omitempty"`
 }
 
-func appendApplePlatforms(dst []applePlatformView, m *AppleManager) []applePlatformView {
+func xiaomiPlatformStatus(protocolAvailable, smbHelper bool) (status, summary, detail string) {
+	if protocolAvailable && smbHelper {
+		return "ready", "工具已就绪：小米协议运行时与 SMB 助手可用", ""
+	}
+	missing := make([]string, 0, 2)
+	if !protocolAvailable {
+		missing = append(missing, "Python 协议运行时不可用")
+	}
+	if !smbHelper {
+		missing = append(missing, "SMB 助手缺失")
+	}
+	return "not_ready", "未就绪：" + strings.Join(missing, "；"), "请检查程序目录下的 runtime、protocol 与 pengpai-smbd.exe 是否完整，或查看运行日志。"
+}
+
+func (a *App) xiaomiPlatformStatus() (status, summary, detail string) {
+	protocolAvailable := a != nil && a.session != nil && a.session.ProtocolInfo().Available
+	return xiaomiPlatformStatus(protocolAvailable, a != nil && a.smbHelper)
+}
+
+func appendApplePlatforms(dst []applePlatformView, m *AppleManager, xiaomiStatus, xiaomiSummary, xiaomiDetail string) []applePlatformView {
 	xiaomi := applePlatformView{
 		ID:     applePlatformXiaomiID,
 		Name:   "小米",
-		Status: "supported",
+		Status: xiaomiStatus,
 		Capabilities: map[string]bool{
 			"backup": true, "restore": true, "multipleDevices": true, "contentBrowse": true,
 		},
-		Summary: "已支持 Xiaomi 协议备份/恢复",
+		Summary: xiaomiSummary,
+		Detail:  xiaomiDetail,
 	}
 	harmony := applePlatformView{
 		ID:     applePlatformHarmonyID,
@@ -80,7 +100,8 @@ func (a *App) routeApple(w http.ResponseWriter, r *http.Request, sub string) boo
 		if !a.allow(w, r, http.MethodGet) {
 			return true
 		}
-		views := appendApplePlatforms(make([]applePlatformView, 0, 3), a.appleManager())
+		xStatus, xSummary, xDetail := a.xiaomiPlatformStatus()
+		views := appendApplePlatforms(make([]applePlatformView, 0, 3), a.appleManager(), xStatus, xSummary, xDetail)
 		a.writeJSON(w, http.StatusOK, map[string]any{"platforms": views})
 		return true
 	}

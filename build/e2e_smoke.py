@@ -95,7 +95,8 @@ class Smoke:
 
 
 def create_fake_backup(share: Path) -> None:
-    root = share / "Backup"
+    # Unified layout: fresh base is share-dir; Xiaomi canonical is <base>/pengpaiback.
+    root = share / "pengpaiback"
     device = root / ".guicang-devices" / "Xiaomi 12S--a1b2c3d4e5f6"
     all_backup = device / ".AllBackup" / "20261224_101010"
     app_backup = device / ".AppBackup" / "20261223_090000"
@@ -200,9 +201,9 @@ def main() -> int:
         else:
             smoke.check("SMB helper real protocol login probe works", False, "helper not running")
         status, storage, _ = smoke.request("GET", "/api/v1/storage")
-        smoke.check("fresh storage selects managed Backup dir", status == 200 and str(storage.get("selected", "")).replace("\\", "/") == "Backup", storage.get("selected"))
-        status, selected, _ = smoke.request("POST", "/api/v1/storage/select", {"rel": "Backup", "create": True})
-        smoke.check("create/select native backup directory", status == 200 and str(selected.get("selected", "")).replace("\\", "/") == "Backup", selected)
+        smoke.check("fresh storage selects managed pengpaiback dir", status == 200 and str(storage.get("selected", "")).replace("\\", "/") == "pengpaiback", storage.get("selected"))
+        status, selected, _ = smoke.request("POST", "/api/v1/storage/select", {"rel": "pengpaiback", "create": True})
+        smoke.check("create/select native backup directory", status == 200 and str(selected.get("selected", "")).replace("\\", "/") == "pengpaiback", selected)
         create_fake_backup(share_dir)
         status, devices, _ = smoke.request("GET", "/api/v1/devices")
         smoke.check("device discovered", status == 200 and len(devices.get("devices", [])) == 1 and devices["devices"][0].get("id") == "a1b2c3d4e5f6", devices.get("summary"))

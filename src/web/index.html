@@ -13,6 +13,7 @@
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="app.css">
   <link rel="stylesheet" href="platform.css">
+  <link rel="stylesheet" href="workspace.css">
 </head>
 <body>
 <!-- Local icon sprite: every icon in the interface comes from these symbols. No external assets. -->
@@ -105,21 +106,15 @@
         </button>
       </div>
       <div class="nav-group">
-        <div class="nav-group-title">设备与备份</div>
-        <button class="nav-item" type="button" data-tab="records">
-          <svg class="icon" aria-hidden="true"><use href="#i-archive"></use></svg><span>小米备份</span><em class="nav-flag nav-flag--ok">已支持</em>
+        <div class="nav-group-title">平台备份</div>
+        <button class="nav-item" type="button" data-tab="xiaomi">
+          <svg class="icon" aria-hidden="true"><use href="#i-archive"></use></svg><span>小米备份</span><em class="nav-flag" id="nav-xiaomi-flag">检查中</em>
         </button>
         <button class="nav-item" type="button" data-tab="apple">
           <svg class="icon" aria-hidden="true"><use href="#i-phone"></use></svg><span>Apple 备份</span><em class="nav-flag" id="nav-apple-flag">检查中</em>
         </button>
         <button class="nav-item" type="button" data-tab="harmony">
-          <svg class="icon" aria-hidden="true"><use href="#i-sparkle"></use></svg><span>鸿蒙接入</span><em class="nav-flag nav-flag--eval">评估</em>
-        </button>
-        <button class="nav-item" type="button" data-tab="files">
-          <svg class="icon" aria-hidden="true"><use href="#i-folder"></use></svg><span>文件浏览</span>
-        </button>
-        <button class="nav-item" type="button" data-tab="trash">
-          <svg class="icon" aria-hidden="true"><use href="#i-trash"></use></svg><span>回收站</span><em class="nav-badge" id="nav-trash-badge" hidden>0</em>
+          <svg class="icon" aria-hidden="true"><use href="#i-sparkle"></use></svg><span>鸿蒙接入</span><em class="nav-flag nav-flag--bad" id="nav-harmony-flag">未就绪</em>
         </button>
       </div>
       <div class="nav-group">
@@ -130,26 +125,14 @@
         <button class="nav-item" type="button" data-tab="tasks">
           <svg class="icon" aria-hidden="true"><use href="#i-tasks"></use></svg><span>备份任务</span><em class="nav-badge accent" id="nav-task-badge" hidden>0</em>
         </button>
-        <button class="nav-item" type="button" data-tab="restore">
-          <svg class="icon" aria-hidden="true"><use href="#i-restore"></use></svg><span>跨设备还原</span>
-        </button>
       </div>
       <div class="nav-group">
         <div class="nav-group-title">连接与集成</div>
         <button class="nav-item" type="button" data-tab="locations">
           <svg class="icon" aria-hidden="true"><use href="#i-drive"></use></svg><span>备份位置</span>
         </button>
-        <button class="nav-item" type="button" data-tab="storage">
-          <svg class="icon" aria-hidden="true"><use href="#i-server"></use></svg><span>目录与设备</span>
-        </button>
-        <button class="nav-item" type="button" data-tab="cloud">
-          <svg class="icon" aria-hidden="true"><use href="#i-cloud"></use></svg><span>云设备</span>
-        </button>
         <button class="nav-item" type="button" data-tab="settings">
           <svg class="icon" aria-hidden="true"><use href="#i-sliders"></use></svg><span>设备与 Web 服务</span>
-        </button>
-        <button class="nav-item" type="button" data-tab="session">
-          <svg class="icon" aria-hidden="true"><use href="#i-phone"></use></svg><span>小米登录</span>
         </button>
         <button class="nav-item" type="button" data-tab="logs">
           <svg class="icon" aria-hidden="true"><use href="#i-file"></use></svg><span>运行日志</span>
@@ -176,7 +159,7 @@
       <div class="topbar-actions">
         <div class="pills" aria-label="服务状态">
           <button class="pill pill-btn" id="pill-storage" type="button" data-tab-link="locations" title="前往备份位置"><i class="dot"></i><span>备份目录：—</span></button>
-          <button class="pill pill-btn" id="pill-session" type="button" data-tab-link="session" title="前往小米登录与会话"><i class="dot"></i><span>手机连接：—</span></button>
+          <button class="pill pill-btn" id="pill-session" type="button" data-tab-link="session" title="平台会话状态" hidden><i class="dot"></i><span>平台会话：—</span></button>
           <button class="pill pill-btn" id="pill-webservice" type="button" data-tab-link="settings" title="前往设备与 Web 服务"><i class="dot"></i><span>Web 服务：—</span></button>
         </div>
         <button class="btn icon-btn" type="button" data-action="refresh-current" id="btn-refresh-current" title="刷新当前页面" aria-label="刷新当前页面">
@@ -224,7 +207,7 @@
               </svg>
               <div class="mp-hero-hub"><svg viewBox="0 0 48 48"><use href="#brand-glyph"></use></svg></div>
               <div class="mp-hero-chip mp-hero-chip--apple"><span class="pglyph pglyph--apple">A</span><div><b>Apple</b><span id="ov-hero-apple-sub">状态检查中</span></div></div>
-              <div class="mp-hero-chip mp-hero-chip--xiaomi"><span class="pglyph pglyph--xiaomi">米</span><div><b>小米</b><span id="ov-hero-xiaomi-sub">已支持</span></div></div>
+            <div class="mp-hero-chip mp-hero-chip--xiaomi"><span class="pglyph pglyph--xiaomi">米</span><div><b>小米</b><span id="ov-hero-xiaomi-sub">检查中</span></div></div>
               <div class="mp-hero-chip mp-hero-chip--harmony"><span class="pglyph pglyph--harmony">鸿</span><div><b>鸿蒙</b><span>接入评估中</span></div></div>
             </div>
           </section>
@@ -314,9 +297,9 @@
         <p class="mp-view-disclaimer"><svg class="icon" aria-hidden="true"><use href="#i-info"></use></svg><span>设备与容量来自本机真实接口；鸿蒙接入仅为评估路线，不计入设备数量，也不会显示为真实设备。</span></p>
       </section>
 
-      <!-- ====================== Apple 备份 ====================== -->
+      <!-- ====================== Apple 备份（平台工作区） ====================== -->
       <section class="panel" id="panel-apple" data-panel="apple" role="tabpanel" aria-label="Apple 备份">
-        <div class="mp-banner mp-banner--apple">
+        <header class="mp-banner mp-banner--apple ws-banner">
           <div class="mp-banner-copy">
             <div class="mp-banner-eyebrow">APPLE IPHONE · 本机 USB 备份</div>
             <h2>把 iPhone 的备份，带进同一个本机空间。</h2>
@@ -328,54 +311,101 @@
             <span class="mp-mode-arrow"><svg class="icon"><use href="#i-chevron"></use></svg></span>
             <div class="mp-mode-step mp-mode-step--wifi"><span class="mp-mode-icon"><svg class="icon"><use href="#i-history"></use></svg></span><div><b>增量备份</b><span>只传输变化内容</span></div></div>
           </div>
-        </div>
+        </header>
         <div id="apple-notice" class="notice notice-info" hidden></div>
-        <section class="card mp-tools-card" id="apple-tools-card" aria-labelledby="apple-tools-title">
-          <div class="card-head">
-            <div><h3 id="apple-tools-title">本机备份组件</h3><p class="card-sub">后端会检查 Apple 移动设备工具与驱动服务；任一缺失时不会允许发起备份</p></div>
-            <span class="mp-pill" id="apple-tools-pill">检查中</span>
+
+        <div class="ws-tabbar ws-tabbar--apple">
+          <div class="ws-tabbar-head">
+            <div class="ws-tabbar-titles">
+              <span class="ws-tabbar-kicker">IPHONE 工作区</span>
+              <p class="ws-tabbar-sub">设备接入、备份记录与本机工具，在同一个 Apple 备份工作区中切换。</p>
+            </div>
+            <span class="mp-pill" id="apple-ws-status">检查中</span>
           </div>
-          <div id="apple-tools-body" class="mp-tools-body"><p class="muted small">正在读取 Apple 备份状态…</p></div>
-        </section>
-        <div class="mp-section-head">
-          <div class="mp-filter-row"><span class="mp-filter-label">iPhone 设备 <span class="mp-filter-total" id="apple-device-count">— 台</span></span></div>
-          <button class="btn small ghost" type="button" data-action="refresh-apple"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-refresh"></use></svg><span>刷新 Apple 状态</span></button>
+          <div class="ws-tabs" role="tablist" aria-label="Apple 备份工作区">
+            <button class="ws-tab" type="button" role="tab" id="apple-tabbtn-devices" data-apple-tab="devices" aria-controls="apple-tab-devices" aria-selected="true">
+              <svg class="icon" aria-hidden="true"><use href="#i-usb"></use></svg><span>设备与备份</span><span class="ws-tab-n" id="apple-tab-device-count">—</span>
+            </button>
+            <button class="ws-tab" type="button" role="tab" id="apple-tabbtn-records" data-apple-tab="records" aria-controls="apple-tab-records" aria-selected="false" tabindex="-1">
+              <svg class="icon" aria-hidden="true"><use href="#i-history"></use></svg><span>备份记录</span><span class="ws-tab-n" id="apple-tab-records-count">0</span>
+            </button>
+            <button class="ws-tab" type="button" role="tab" id="apple-tabbtn-tools" data-apple-tab="tools" aria-controls="apple-tab-tools" aria-selected="false" tabindex="-1">
+              <svg class="icon" aria-hidden="true"><use href="#i-server"></use></svg><span>工具与驱动</span><span class="ws-tab-dot" id="apple-tab-tools-dot" aria-hidden="true"></span>
+            </button>
+          </div>
         </div>
-        <div class="mp-device-grid" id="apple-device-grid"></div>
-        <div class="mp-empty-state" id="apple-device-empty" hidden></div>
-        <section class="card mp-history-card" aria-labelledby="apple-history-title">
-          <div class="card-head">
-            <div><h3 id="apple-history-title">Apple 备份记录</h3><p class="card-sub">仅展示后端返回的真实 Apple 备份；空列表不会用演示数据填充</p></div>
-            <span class="mp-pill" id="apple-history-count">0 份</span>
+
+        <section class="ws-device-switch-card ws-device-switch-card--apple" id="apple-switcher-section" aria-label="选择 iPhone 设备">
+          <div class="ws-device-switch-head">
+            <div>
+              <span class="ws-device-switch-kicker">iPhone 设备切换</span>
+              <p class="ws-device-switch-sub">选择「全部 iPhone」汇总查看，或点选一台设备单独查看它的备份记录。</p>
+            </div>
+            <span class="ws-device-switch-note"><i class="dot"></i>多台设备独立管理</span>
           </div>
-          <div id="apple-history-list" class="mp-history-list"></div>
-          <div class="mp-history-empty" id="apple-history-empty" hidden></div>
+          <div id="apple-device-switcher" class="ws-device-switcher" role="group" aria-label="选择 Apple 设备"></div>
         </section>
-        <section class="card mp-config-card" aria-labelledby="apple-config-title">
-          <div class="card-head"><div><h3 id="apple-config-title">加密、存储与能力边界</h3><p class="card-sub">按当前 MVP 的真实能力展示，未开放的能力不会提供可执行入口</p></div><span class="mp-pill mp-pill--neutral">MVP 边界</span></div>
-          <div class="mp-config-grid">
-            <div class="mp-setting-row">
-              <span class="mp-setting-icon"><svg class="icon"><use href="#i-lock"></use></svg></span>
-              <div class="mp-setting-text"><b>加密本地备份</b><span>MVP 暂不支持加密备份；当前只能生成未加密的本地备份。</span></div>
-              <button class="mp-switch" type="button" role="switch" aria-checked="false" aria-label="加密本地备份：MVP 暂不支持加密备份" title="MVP 暂不支持加密备份" disabled></button>
-            </div>
-            <div class="mp-setting-row">
-              <span class="mp-setting-icon"><svg class="icon"><use href="#i-server"></use></svg></span>
-              <div class="mp-setting-text"><b>Apple 备份根目录</b><span class="mono" id="apple-backup-root">—</span></div>
-            </div>
-            <div class="mp-setting-row">
-              <span class="mp-setting-icon"><svg class="icon"><use href="#i-restore"></use></svg></span>
-              <div class="mp-setting-text"><b>恢复到 iPhone</b><span>恢复能力仍在规划中，本版本不提供恢复入口。</span></div>
-              <button class="btn small" type="button" disabled title="恢复能力规划中">规划中</button>
-            </div>
-            <div class="mp-setting-row">
-              <span class="mp-setting-icon"><svg class="icon"><use href="#i-folder"></use></svg></span>
-              <div class="mp-setting-text"><b>内容浏览 / 导出</b><span>Apple 备份内容浏览与导出仍在规划中。</span></div>
-              <button class="btn small" type="button" disabled title="内容浏览规划中">规划中</button>
-            </div>
+
+        <section class="ws-subpanel" id="apple-tab-devices" role="tabpanel" aria-labelledby="apple-tabbtn-devices">
+          <div class="mp-section-head">
+            <div class="mp-filter-row"><span class="mp-filter-label">iPhone 设备 <span class="mp-filter-total" id="apple-device-count">— 台</span></span></div>
+            <button class="btn small ghost" type="button" data-action="refresh-apple"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-refresh"></use></svg><span>刷新 Apple 状态</span></button>
           </div>
-          <div class="mp-readiness" id="apple-readiness"></div>
+          <div class="mp-device-grid" id="apple-device-grid"></div>
+          <div class="mp-empty-state" id="apple-device-empty" hidden></div>
+          <p class="ws-inline-note"><svg class="icon" aria-hidden="true"><use href="#i-info"></use></svg><span>每台 iPhone 独立成卡：USB 连接、解锁并点按「信任此电脑」后，就绪状态下可分别发起完整或增量备份；离线设备仅保留真实历史，不能发起备份。</span></p>
         </section>
+
+        <section class="ws-subpanel" id="apple-tab-records" role="tabpanel" aria-labelledby="apple-tabbtn-records" hidden>
+          <section class="card mp-history-card" aria-labelledby="apple-history-title">
+            <div class="card-head">
+              <div><h3 id="apple-history-title">Apple 备份记录</h3><p class="card-sub">仅展示后端返回的真实 Apple 备份；空列表不会用演示数据填充</p></div>
+              <span class="mp-pill" id="apple-history-count">0 份</span>
+            </div>
+            <div class="mp-history-filter" id="apple-history-filter" role="group" aria-label="按设备筛选 Apple 备份"></div>
+            <div id="apple-history-list" class="mp-history-list"></div>
+            <div class="mp-history-empty" id="apple-history-empty" hidden></div>
+          </section>
+        </section>
+
+        <section class="ws-subpanel" id="apple-tab-tools" role="tabpanel" aria-labelledby="apple-tabbtn-tools" hidden>
+          <section class="card mp-tools-card" id="apple-tools-card" aria-labelledby="apple-tools-title">
+            <div class="card-head">
+              <div><h3 id="apple-tools-title">本机备份组件</h3><p class="card-sub">后端会检查 Apple 移动设备工具与驱动服务；任一缺失时不会允许发起备份</p></div>
+              <div class="card-head-actions">
+                <span class="mp-pill" id="apple-tools-pill">检查中</span>
+                <button class="btn ghost small" type="button" data-action="refresh-apple"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-refresh"></use></svg><span>刷新状态</span></button>
+              </div>
+            </div>
+            <div id="apple-tools-body" class="mp-tools-body"><p class="muted small">正在读取 Apple 备份状态…</p></div>
+          </section>
+          <section class="card mp-config-card" aria-labelledby="apple-config-title">
+            <div class="card-head"><div><h3 id="apple-config-title">加密、存储与能力边界</h3><p class="card-sub">按当前 MVP 的真实能力展示，未开放的能力不会提供可执行入口</p></div><span class="mp-pill mp-pill--neutral">MVP 边界</span></div>
+            <div class="mp-config-grid">
+              <div class="mp-setting-row">
+                <span class="mp-setting-icon"><svg class="icon"><use href="#i-lock"></use></svg></span>
+                <div class="mp-setting-text"><b>加密本地备份</b><span>MVP 暂不支持加密备份；当前只能生成未加密的本地备份。</span></div>
+                <button class="mp-switch" type="button" role="switch" aria-checked="false" aria-label="加密本地备份：MVP 暂不支持加密备份" title="MVP 暂不支持加密备份" disabled></button>
+              </div>
+              <div class="mp-setting-row">
+                <span class="mp-setting-icon"><svg class="icon"><use href="#i-server"></use></svg></span>
+                <div class="mp-setting-text"><b>Apple 备份根目录</b><span class="mono" id="apple-backup-root">—</span></div>
+              </div>
+              <div class="mp-setting-row">
+                <span class="mp-setting-icon"><svg class="icon"><use href="#i-restore"></use></svg></span>
+                <div class="mp-setting-text"><b>恢复到 iPhone</b><span>恢复能力仍在规划中，本版本不提供恢复入口。</span></div>
+                <button class="btn small" type="button" disabled title="恢复能力规划中">规划中</button>
+              </div>
+              <div class="mp-setting-row">
+                <span class="mp-setting-icon"><svg class="icon"><use href="#i-folder"></use></svg></span>
+                <div class="mp-setting-text"><b>内容浏览 / 导出</b><span>Apple 备份内容浏览与导出仍在规划中。</span></div>
+                <button class="btn small" type="button" disabled title="内容浏览规划中">规划中</button>
+              </div>
+            </div>
+            <div class="mp-readiness" id="apple-readiness"></div>
+          </section>
+        </section>
+
         <p class="mp-view-disclaimer"><svg class="icon" aria-hidden="true"><use href="#i-info"></use></svg><span>Apple 备份能力取决于本机备份组件与驱动服务是否就绪，状态以后端 `/api/v1/apple/status` 为准；本页不会伪造设备、容量或备份历史，也不会在组件未就绪时发起备份。</span></p>
       </section>
 
@@ -484,6 +514,71 @@
         <p class="mp-view-disclaimer"><svg class="icon" aria-hidden="true"><use href="#i-info"></use></svg><span>鸿蒙接入目前处于可行性评估阶段，尚未实现，也没有对应的备份 API。本页展示的是建议路径与需要验证的问题，不构成能力承诺。</span></p>
       </section>
 
+      <!-- ====================== 小米备份（平台工作区：记录 / 文件 / 回收站 / 还原 / 云设备 / 登录） ====================== -->
+      <div id="xiaomi-workspace" class="workspace" hidden>
+
+        <header class="ws-hero ws-hero--xiaomi">
+          <div class="ws-hero-copy">
+            <div class="ws-kicker"><span class="pglyph pglyph--xiaomi pglyph--xs" aria-hidden="true">米</span><span>XIAOMI BACKUP · 小米备份</span></div>
+            <h2>小米手机，<span class="ws-hl">一台一台</span>守护。</h2>
+            <p>同一个小米账号可以绑定并备份多台小米手机。每台手机独立显示、独立保留备份记录；登录、云端设备、文件与还原都在这里完成。</p>
+            <div class="ws-hero-chips">
+              <span class="ws-hero-chip"><b id="xi-ws-device-count">—</b> 台设备</span>
+              <span class="ws-hero-chip"><b id="xi-ws-record-count">—</b> 条备份</span>
+              <span class="ws-hero-chip"><b id="xi-ws-bytes">—</b> 已守护</span>
+              <span class="mp-pill mp-pill--neutral" id="xi-ws-pill">检查中</span>
+            </div>
+          </div>
+          <div class="ws-hero-side" aria-hidden="true">
+            <div class="ws-hero-orbit ws-hero-orbit--a"><span class="pglyph pglyph--xiaomi">米</span></div>
+            <div class="ws-hero-orbit ws-hero-orbit--b"><span class="pglyph pglyph--xiaomi pglyph--sm">米</span></div>
+            <div class="ws-hero-orbit ws-hero-orbit--c"><span class="ws-orbit-arrow"><svg class="icon"><use href="#i-arrow-up"></use></svg></span></div>
+          </div>
+        </header>
+
+        <div class="ws-tabbar ws-tabbar--xiaomi">
+          <div class="ws-tabbar-head">
+            <div class="ws-tabbar-titles">
+              <span class="ws-tabbar-kicker">XIAOMI 工作区</span>
+              <p class="ws-tabbar-sub">备份、文件、回收站、还原、云设备与登录，集中在一个工作区里。</p>
+            </div>
+            <span class="ws-tabbar-hint"><svg class="icon" aria-hidden="true"><use href="#i-lock"></use></svg>本机处理 · 数据不离开这台电脑</span>
+          </div>
+          <div class="ws-tabs" role="tablist" aria-label="小米备份工作区">
+            <button class="ws-tab" type="button" role="tab" data-ws-tab="records" aria-selected="true">
+              <svg class="icon" aria-hidden="true"><use href="#i-archive"></use></svg><span>备份记录</span><span class="ws-tab-n" id="xi-tab-records-count">0</span>
+            </button>
+            <button class="ws-tab" type="button" role="tab" data-ws-tab="files" aria-selected="false" tabindex="-1">
+              <svg class="icon" aria-hidden="true"><use href="#i-folder"></use></svg><span>文件浏览</span>
+            </button>
+            <button class="ws-tab" type="button" role="tab" data-ws-tab="trash" aria-selected="false" tabindex="-1">
+              <svg class="icon" aria-hidden="true"><use href="#i-trash"></use></svg><span>回收站</span><span class="ws-tab-n" id="nav-trash-badge" hidden>0</span>
+            </button>
+            <button class="ws-tab" type="button" role="tab" data-ws-tab="restore" aria-selected="false" tabindex="-1">
+              <svg class="icon" aria-hidden="true"><use href="#i-restore"></use></svg><span>跨设备还原</span>
+            </button>
+            <button class="ws-tab" type="button" role="tab" data-ws-tab="cloud" aria-selected="false" tabindex="-1">
+              <svg class="icon" aria-hidden="true"><use href="#i-cloud"></use></svg><span>云设备</span>
+            </button>
+            <button class="ws-tab" type="button" role="tab" data-ws-tab="session" aria-selected="false" tabindex="-1">
+              <svg class="icon" aria-hidden="true"><use href="#i-phone"></use></svg><span>小米登录</span>
+            </button>
+          </div>
+        </div>
+
+        <section class="ws-device-switch-card ws-device-switch-card--xiaomi" id="xiaomi-switcher-section" aria-label="选择小米设备">
+          <div class="ws-device-switch-head">
+            <div>
+              <span class="ws-device-switch-kicker">小米设备切换</span>
+              <p class="ws-device-switch-sub">同一个小米账号可绑定并备份多台手机；选择一台设备查看它的备份，切回备份记录时筛选会保持生效。</p>
+            </div>
+            <span class="ws-device-switch-note"><b id="xi-device-count">0</b> 台真实设备 · 独立备份记录</span>
+          </div>
+          <div id="xiaomi-device-switcher" class="ws-device-switcher" role="group" aria-label="选择小米设备"></div>
+        </section>
+
+      <!-- ====================== 备份记录 ====================== -->
+
       <!-- ====================== 备份记录 ====================== -->
       <section class="panel" id="panel-records" data-panel="records" role="tabpanel" aria-label="备份记录">
         <p class="lead">按设备与时间戳目录展示 <code>.AllBackup</code> / <code>.AppBackup</code> 记录。记录目录内存在 <code>end</code> 标记视为完整备份，缺失则标记为未完成。</p>
@@ -528,18 +623,6 @@
         </div>
       </section>
 
-      <!-- ====================== 回收站 ====================== -->
-      <section class="panel" id="panel-trash" data-panel="trash" role="tabpanel" aria-label="回收站">
-        <p class="lead">移入回收站的备份记录暂存在 <code>.guicang-trash</code> 中，可在彻底清除前还原。彻底清除会永久删除记录与文件，并释放磁盘空间。</p>
-        <article class="card trash-card">
-          <div class="card-head">
-            <div><h3>回收站条目</h3><p class="card-sub" id="trash-summary">读取回收站后将在此显示条目数量与大小</p></div>
-            <button class="btn ghost small" type="button" data-action="refresh-trash"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-refresh"></use></svg>刷新</button>
-          </div>
-          <div id="trash-list" class="trash-list"><p class="muted small">正在读取回收站…</p></div>
-        </article>
-      </section>
-
       <!-- ====================== 文件浏览 ====================== -->
       <section class="panel" id="panel-files" data-panel="files" role="tabpanel" aria-label="文件浏览">
         <p class="lead">只读浏览已选备份目录内的文件。路径穿越、绝对路径、符号链接与 Windows 重解析点（junction / mount point）都会被拒绝或忽略。</p>
@@ -560,6 +643,111 @@
         </div>
         <p class="hint">提示：在「备份记录」里点击「浏览」可直接进入该记录目录；文件下载使用 <code>api/v1/files/download?path=…</code>，支持 Range 请求与中文文件名。</p>
       </section>
+
+      <!-- ====================== 回收站 ====================== -->
+      <section class="panel" id="panel-trash" data-panel="trash" role="tabpanel" aria-label="回收站">
+        <p class="lead">移入回收站的备份记录暂存在 <code>.guicang-trash</code> 中，可在彻底清除前还原。彻底清除会永久删除记录与文件，并释放磁盘空间。</p>
+        <article class="card trash-card">
+          <div class="card-head">
+            <div><h3>回收站条目</h3><p class="card-sub" id="trash-summary">读取回收站后将在此显示条目数量与大小</p></div>
+            <button class="btn ghost small" type="button" data-action="refresh-trash"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-refresh"></use></svg>刷新</button>
+          </div>
+          <div id="trash-list" class="trash-list"><p class="muted small">正在读取回收站…</p></div>
+        </article>
+      </section>
+
+      <!-- ====================== 跨设备还原 ====================== -->
+      <section class="panel" id="panel-restore" data-panel="restore" role="tabpanel" aria-label="跨设备还原">
+        <p class="lead">通过只读共享，把一台来源手机中已校验的完整备份提供给另一台手机还原。共享期间请保持 NAS 在线并让本页开启；等目标手机完成还原后再结束共享。</p>
+        <div id="restore-notice" class="notice notice-warn" hidden></div>
+        <article class="card restore-guide">
+          <div class="card-head"><h3>如何跨设备还原</h3><span class="muted small">只读共享 · 仅使用已校验的完整备份</span><button class="btn ghost small" type="button" data-action="refresh-restore"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-refresh"></use></svg>刷新</button></div>
+          <ol class="restore-steps">
+            <li><span class="step-num">1</span><div><strong>选择来源手机并开启只读共享</strong><small>在下方「可共享的来源」中选择一台拥有已校验完整备份的手机，点击「开启只读共享」。NAS 会为该来源手机的完整备份准备只读共享。</small></div></li>
+            <li><span class="step-num">2</span><div><strong>在目标手机上选择本 NAS 还原</strong><small>在目标手机上打开「智能存储恢复」或「备份恢复」，选择本 NAS（本机存储），再选择来源手机的共享备份版本并按手机提示完成还原。</small></div></li>
+            <li><span class="step-num">3</span><div><strong>等手机完成后点「结束共享」</strong><small>共享开启期间请保持 NAS 在线并让本页保持开启，直到手机完成还原；然后点击「结束共享」。提前结束会让手机无法继续读取共享备份，需要重新开启后再试。</small></div></li>
+          </ol>
+          <p class="hint">只读共享不会修改或删除来源手机与 NAS 中的原始备份；只有已校验的完整备份会列入可共享来源。若目标手机没有出现共享，请确认它连接的是同一局域网，并重新进入「智能存储」或「备份恢复」。</p>
+        </article>
+        <div class="grid-2 restore-grid">
+          <article class="card restore-active-card">
+            <div class="card-head"><h3>当前共享</h3><span class="badge" id="restore-active-badge">未开启</span></div>
+            <div id="restore-active"><p class="muted small">当前没有进行中的只读共享。</p></div>
+          </article>
+          <article class="card restore-sources-card">
+            <div class="card-head"><h3>可共享的来源</h3><span class="muted small" id="restore-sources-meta">—</span></div>
+            <div id="restore-sources"><p class="muted small">加载中…</p></div>
+          </article>
+        </div>
+        <article class="card restore-history-card">
+          <div class="card-head"><h3>共享历史</h3><span class="muted small">最近记录在前 · 最多显示 10 条</span></div>
+          <div id="restore-history"><p class="muted small">暂无共享记录。</p></div>
+        </article>
+      </section>
+
+      <!-- ====================== 云设备 ====================== -->
+      <section class="panel" id="panel-cloud" data-panel="cloud" role="tabpanel" aria-label="云设备">
+        <p class="lead">查看当前小米账号下的云端存储设备记录。读取云端目录可能需要数秒；标有「本机」的是当前设备记录，受到保护、不能在此注销。注销旧设备只会移除云端记录，NAS 中已保存的备份文件不会删除。</p>
+        <div id="cloud-notice" class="notice notice-warn" hidden></div>
+        <article class="card cloud-card">
+          <div class="card-head"><h3>云端存储设备</h3><span class="muted small" id="cloud-meta">—</span><button class="btn ghost small" type="button" data-action="refresh-cloud" id="btn-refresh-cloud">刷新</button></div>
+          <div id="cloud-list"><p class="muted small">加载中…</p></div>
+        </article>
+        <p class="hint">若提示需要登录（<code>login_required</code>），请先到「小米登录」完成扫码授权后返回刷新。注销云端设备需要确认，提交时会携带当前目录版本，以免基于过期列表误删；注销后本应用内无法撤销，请先在手机上确认该设备不再使用。</p>
+      </section>
+
+      <!-- ====================== 小米登录 ====================== -->
+      <section class="panel" id="panel-session" data-panel="session" role="tabpanel" aria-label="小米登录">
+        <p class="lead">后端按需启动协议子进程 <code>ui_bridge.py</code>，解析逐行 JSON 事件并通过 SSE 推送到本页。手机端实际备份链路由协议运行时负责；本页管理的是会话生命周期与状态。</p>
+        <div class="toolbar session-toolbar"><span class="muted small">会话状态 · 发布本机存储服务 · 查看协议诊断</span><button class="btn ghost small" type="button" data-action="refresh-session"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-refresh"></use></svg>刷新状态</button></div>
+        <div id="protocol-unavailable" class="notice notice-warn" hidden></div>
+
+        <div class="session-grid session-grid--single">
+          <article class="card session-card">
+            <div class="card-head"><h3>会话状态</h3><span class="state-badge" id="session-state-badge" data-state="idle">空闲</span></div>
+            <p class="state-desc" id="session-desc">尚未启动小米会话。</p>
+            <div id="session-error" class="notice notice-error" hidden></div>
+            <ol class="steps" id="session-steps">
+              <li data-step="1"><span class="step-num">1</span><div><strong>连接协议</strong><small>启动 Python 运行时，注入公共根证书</small></div></li>
+              <li data-step="2"><span class="step-num">2</span><div><strong>扫码授权</strong><small>用小米手机扫描二维码</small></div></li>
+              <li data-step="3"><span class="step-num">3</span><div><strong>授权与登记</strong><small>写入凭据并登记存储设备</small></div></li>
+              <li data-step="4"><span class="step-num">4</span><div><strong>发布服务</strong><small>公布存储名称，等待手机发现</small></div></li>
+            </ol>
+            <div class="actions-row">
+              <button class="btn primary" type="button" data-action="session-start" id="btn-session-start">开始扫码登录</button>
+              <button class="btn" type="button" data-action="session-start-resume" id="btn-session-resume">恢复已授权会话</button>
+              <button class="btn" type="button" data-action="session-stop" id="btn-session-stop">停止会话</button>
+              <button class="btn danger-ghost" type="button" data-action="session-logout" id="btn-session-logout">退出登录</button>
+            </div>
+            <dl class="kv" id="session-meta"></dl>
+          </article>
+
+        </div>
+
+        <div class="grid-2">
+          <article class="card">
+            <div class="card-head"><h3>协议运行时</h3><span class="muted small" id="protocol-state-pill">—</span></div>
+            <dl class="kv" id="protocol-meta"></dl>
+          </article>
+          <article class="card">
+            <div class="card-head"><h3>手机与发布状态</h3><span class="muted small">来自 <code>authorized</code> / <code>published</code> / <code>status</code> 事件</span></div>
+            <div id="session-extra" class="extra-box muted">暂无 status / published 事件。</div>
+          </article>
+        </div>
+
+        <article class="card">
+          <div class="card-head"><h3>协议 stderr / 诊断尾部</h3><span class="muted small">最多 80 行 · 敏感字段已脱敏</span></div>
+          <pre class="logbox" id="protocol-stderr">（暂无）</pre>
+        </article>
+        <article class="card">
+          <div class="card-head"><h3>最近事件</h3><span class="muted small">不含二维码图像内容 · 新事件在前</span></div>
+          <ol class="event-list" id="session-events"></ol>
+        </article>
+      </section>
+
+      </div>
+
+      <!-- /#xiaomi-workspace -->
 
       <!-- ====================== 自动保留 ====================== -->
       <section class="panel" id="panel-retention" data-panel="retention" role="tabpanel" aria-label="自动保留">
@@ -655,98 +843,126 @@
         <p class="hint">若取消或重试被后端拒绝（HTTP 409，例如任务状态已变化或该类型不支持该操作），页面会提示后端返回的原因并刷新任务列表。手机备份的暂停/继续/重试需在手机上操作；NAS 端取消备份只会结束任务记录并保留已接收的文件。</p>
       </section>
 
-      <!-- ====================== 跨设备还原 ====================== -->
-      <section class="panel" id="panel-restore" data-panel="restore" role="tabpanel" aria-label="跨设备还原">
-        <p class="lead">通过只读共享，把一台来源手机中已校验的完整备份提供给另一台手机还原。共享期间请保持 NAS 在线并让本页开启；等目标手机完成还原后再结束共享。</p>
-        <div id="restore-notice" class="notice notice-warn" hidden></div>
-        <article class="card restore-guide">
-          <div class="card-head"><h3>如何跨设备还原</h3><span class="muted small">只读共享 · 仅使用已校验的完整备份</span><button class="btn ghost small" type="button" data-action="refresh-restore"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-refresh"></use></svg>刷新</button></div>
-          <ol class="restore-steps">
-            <li><span class="step-num">1</span><div><strong>选择来源手机并开启只读共享</strong><small>在下方「可共享的来源」中选择一台拥有已校验完整备份的手机，点击「开启只读共享」。NAS 会为该来源手机的完整备份准备只读共享。</small></div></li>
-            <li><span class="step-num">2</span><div><strong>在目标手机上选择本 NAS 还原</strong><small>在目标手机上打开「智能存储恢复」或「备份恢复」，选择本 NAS（本机存储），再选择来源手机的共享备份版本并按手机提示完成还原。</small></div></li>
-            <li><span class="step-num">3</span><div><strong>等手机完成后点「结束共享」</strong><small>共享开启期间请保持 NAS 在线并让本页保持开启，直到手机完成还原；然后点击「结束共享」。提前结束会让手机无法继续读取共享备份，需要重新开启后再试。</small></div></li>
-          </ol>
-          <p class="hint">只读共享不会修改或删除来源手机与 NAS 中的原始备份；只有已校验的完整备份会列入可共享来源。若目标手机没有出现共享，请确认它连接的是同一局域网，并重新进入「智能存储」或「备份恢复」。</p>
-        </article>
-        <div class="grid-2 restore-grid">
-          <article class="card restore-active-card">
-            <div class="card-head"><h3>当前共享</h3><span class="badge" id="restore-active-badge">未开启</span></div>
-            <div id="restore-active"><p class="muted small">当前没有进行中的只读共享。</p></div>
-          </article>
-          <article class="card restore-sources-card">
-            <div class="card-head"><h3>可共享的来源</h3><span class="muted small" id="restore-sources-meta">—</span></div>
-            <div id="restore-sources"><p class="muted small">加载中…</p></div>
-          </article>
-        </div>
-        <article class="card restore-history-card">
-          <div class="card-head"><h3>共享历史</h3><span class="muted small">最近记录在前 · 最多显示 10 条</span></div>
-          <div id="restore-history"><p class="muted small">暂无共享记录。</p></div>
-        </article>
-      </section>
+      <!-- ====================== 备份位置（统一根目录、自动目录布局与存储概览） ====================== -->
+      <section class="panel" id="panel-locations" data-panel="locations" role="tabpanel" aria-label="备份位置与目录">
+        <header class="ws-hero ws-hero--location">
+          <div class="ws-hero-copy">
+            <div class="ws-kicker"><span class="ws-kicker-mark" aria-hidden="true"><svg class="icon"><use href="#i-drive"></use></svg></span><span>STORAGE ROOT · 备份位置</span></div>
+            <h2>一个根目录，<span class="ws-hl">容纳所有手机</span>。</h2>
+            <p>只需要配置备份根目录，例如 <code class="ws-code-light">E:\Pengpai\</code>。平台目录和每台手机的备份目录会自动创建；目录与设备不再单独设置，原来的「目录与设备」已合并到这里。</p>
+          </div>
+          <div class="ws-root-summary">
+            <span class="ws-root-summary-k">当前生效根目录</span>
+            <span class="ws-root-summary-v mono" id="loc-hero-current">—</span>
+            <span class="ws-root-summary-badge" id="loc-hero-badge">读取中</span>
+          </div>
+        </header>
 
-      <!-- ====================== 云设备 ====================== -->
-      <section class="panel" id="panel-cloud" data-panel="cloud" role="tabpanel" aria-label="云设备">
-        <p class="lead">查看当前小米账号下的云端存储设备记录。读取云端目录可能需要数秒；标有「本机」的是当前设备记录，受到保护、不能在此注销。注销旧设备只会移除云端记录，NAS 中已保存的备份文件不会删除。</p>
-        <div id="cloud-notice" class="notice notice-warn" hidden></div>
-        <article class="card cloud-card">
-          <div class="card-head"><h3>云端存储设备</h3><span class="muted small" id="cloud-meta">—</span><button class="btn ghost small" type="button" data-action="refresh-cloud" id="btn-refresh-cloud">刷新</button></div>
-          <div id="cloud-list"><p class="muted small">加载中…</p></div>
-        </article>
-        <p class="hint">若提示需要登录（<code>login_required</code>），请先到「小米登录」完成扫码授权后返回刷新。注销云端设备需要确认，提交时会携带当前目录版本，以免基于过期列表误删；注销后本应用内无法撤销，请先在手机上确认该设备不再使用。</p>
-      </section>
-
-      <!-- ====================== 备份位置 ====================== -->
-      <section class="panel" id="panel-locations" data-panel="locations" role="tabpanel" aria-label="备份位置">
-        <p class="lead">决定备份数据保存在这台电脑的哪个文件夹。切换位置会写入应用配置并由桌面后台重新加载存储；默认不会移动文件，除非勾选「同时复制当前备份数据到新位置」。</p>
         <div id="locations-notice" class="notice notice-warn" hidden></div>
         <p id="loc-root-warning" class="notice notice-warn" hidden></p>
         <div id="loc-restart-banner" class="loc-banner" hidden role="status">
           <span class="spinner dark" aria-hidden="true"></span>
           <div><strong id="loc-restart-title">正在重启后台以应用新位置…</strong><p id="loc-restart-text">请保持窗口开启，后台恢复后会自动刷新状态。</p></div>
         </div>
-        <div class="grid-2 loc-top-grid">
-          <article class="card loc-current-card">
-            <div class="card-head"><h3>当前备份位置</h3><span class="badge ok" id="loc-current-badge">—</span></div>
+
+        <div class="loc-merged-grid">
+          <article class="card loc-root-card">
+            <div class="card-head">
+              <div><h3>修改备份根目录</h3><p class="card-sub">所有平台共用这一个根目录，只需修改这里一次</p></div>
+              <span class="badge" id="loc-current-badge">—</span>
+            </div>
+            <span class="loc-mini-label">当前生效的备份位置</span>
             <p class="path-line" id="loc-current-path">—</p>
             <dl class="kv kv-compact">
               <div><dt>默认位置</dt><dd class="plain" id="loc-default-path">—</dd></div>
               <div id="loc-pending-row" hidden><dt>待生效位置</dt><dd class="plain" id="loc-pending-path">—</dd></div>
             </dl>
-            <p class="hint">「当前」与「默认」位置受保护，不能移除记录或删除文件夹。默认位置是尚未自定义备份位置时使用的目录。</p>
-            <div class="loc-current-links">
-              <button class="btn ghost small" type="button" data-tab-link="storage"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-server"></use></svg>调整根目录内的备份子目录</button>
-              <button class="btn ghost small" type="button" data-action="refresh-locations"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-refresh"></use></svg>刷新</button>
-            </div>
-          </article>
-          <article class="card loc-add-card">
-            <div class="card-head"><h3>添加新的备份位置</h3><span class="muted small">选择文件夹或手动输入绝对路径</span></div>
             <div class="loc-form">
               <div class="form-row">
-                <label class="form-label" for="loc-path-input">文件夹路径</label>
+                <label class="form-label" for="loc-path-input">新的备份根目录</label>
                 <div class="form-control loc-path-control">
-                  <input id="loc-path-input" class="input" type="text" placeholder="例如 D:\PengpaiBackup" autocomplete="off" spellcheck="false" maxlength="260">
+                  <input id="loc-path-input" class="input" type="text" placeholder="例如 E:\Pengpai\" autocomplete="off" spellcheck="false" maxlength="260" aria-describedby="loc-form-hint">
                   <button class="btn ghost" type="button" data-action="pick-folder" id="btn-location-pick"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-folder"></use></svg><span>选择文件夹…</span></button>
                 </div>
               </div>
-              <p class="hint form-help">点击「选择文件夹…」由桌面后台打开系统文件夹选择器；也可以直接输入或粘贴完整路径。</p>
-              <div class="form-row">
-                <label class="form-label" for="loc-label-input">显示名称 <span class="optional">可选</span></label>
-                <div class="form-control"><input id="loc-label-input" class="input" type="text" placeholder="例如 移动硬盘备份" maxlength="40" autocomplete="off"></div>
-              </div>
+              <p class="hint form-help">填写一个绝对路径作为备份根目录即可，不需要在这里分别配置小米、Apple 或某台手机的目录。右侧会按 <code>pengpaiback\</code>（小米）与 <code>apple\</code>（Apple）自动展示下一级布局。</p>
               <label class="check-card" for="loc-migrate-check">
                 <input type="checkbox" id="loc-migrate-check" checked>
-                <span><strong>同时复制当前备份数据到新位置</strong><small>推荐。把当前所有备份记录复制到新文件夹后再切换，原目录及其中文件会保留。取消勾选则仅切换位置，新位置中已有的备份记录会立即显示；迁移期间请勿关闭应用。</small></span>
+                <span><strong>同时复制当前备份数据到新根目录</strong><small>推荐。把现有备份复制到新根目录后再切换，原目录及其中文件会保留；取消勾选则仅切换位置，新根目录中已有的备份会立即显示。迁移期间请勿关闭应用。</small></span>
               </label>
               <div class="actions-row form-actions">
-                <button class="btn primary" type="button" data-action="set-location" id="btn-location-submit">设为备份位置</button>
-                <span class="hint" id="loc-form-hint">应用新位置时后台可能会短暂重启，页面会自动等待并恢复。</span>
+                <button class="btn primary" type="button" data-action="set-location" id="btn-location-submit">应用并重启</button>
+                <span class="hint" id="loc-form-hint">应用新根目录时后台可能会短暂重启，页面会自动等待并恢复。</span>
               </div>
             </div>
           </article>
+
+          <article class="card loc-tree-card">
+            <div class="card-head">
+              <div><h3>自动目录布局</h3><p class="card-sub">只读预览 · 平台目录自动创建，设备目录来自真实备份与 junction</p></div>
+              <div class="card-head-actions">
+                <span class="mp-pill mp-pill--mint">自动创建</span>
+                <button class="btn ghost small" type="button" data-action="refresh-storage-layout" title="重新读取目录布局"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-refresh"></use></svg>刷新布局</button>
+              </div>
+            </div>
+            <div id="storage-layout-tree" class="layout-tree" aria-live="polite"><p class="muted small">正在读取目录布局…</p></div>
+            <div id="storage-layout-warnings" class="notice notice-warn" hidden></div>
+            <p class="hint" id="storage-layout-note">—</p>
+          </article>
         </div>
-        <article class="card loc-list-card">
-          <div class="card-head"><div><h3>已保存的位置</h3><p class="card-sub">「移除记录」仅从列表移除、不删除文件；「删除文件夹」会递归删除该位置的全部文件，不可恢复。</p></div><span class="muted small" id="loc-updated-at">—</span></div>
-          <div id="loc-list" class="loc-list"><p class="muted small">正在读取已保存的位置…</p></div>
+
+        <div id="storage-warnings" class="notice notice-warn" hidden></div>
+        <div class="loc-detail-grid">
+          <article class="card capacity-card">
+            <div class="card-head"><h3>存储容量</h3><span class="muted small mono" id="cap-path">—</span></div>
+            <div class="cap-bar" role="img" aria-label="磁盘使用率"><div class="cap-fill" id="cap-fill"></div></div>
+            <div class="cap-legend">
+              <span>已用 <strong id="cap-used">—</strong></span>
+              <span>可用 <strong id="cap-free">—</strong></span>
+              <span>总计 <strong id="cap-total">—</strong></span>
+              <span class="cap-pct" id="cap-pct"></span>
+            </div>
+            <p class="hint" id="cap-hint">容量来自 Windows 卷信息接口 GetDiskFreeSpaceExW（无需管理员权限）。</p>
+          </article>
+          <article class="card selected-card">
+            <div class="card-head"><h3>当前备份目录统计</h3><span class="badge" id="selected-badge">未选择</span></div>
+            <p class="path-line" id="selected-path">—</p>
+            <p class="muted small">共享根目录：<span class="mono" id="share-root">—</span></p>
+            <div class="stat-row">
+              <div class="stat"><span class="stat-num" id="stat-devices">—</span><span class="stat-label">设备</span></div>
+              <div class="stat"><span class="stat-num" id="stat-records">—</span><span class="stat-label">备份记录</span></div>
+              <div class="stat"><span class="stat-num" id="stat-incomplete">—</span><span class="stat-label">未完成</span></div>
+              <div class="stat"><span class="stat-num" id="stat-size">—</span><span class="stat-label">记录总大小</span></div>
+            </div>
+          </article>
+        </div>
+
+        <article class="card loc-devices-card">
+          <div class="card-head">
+            <div><h3>目录中的设备</h3><p class="card-sub">只读展示当前根目录下已存在的备份目录；首次备份后自动出现</p></div>
+            <div class="card-head-actions"><span class="muted small" id="storage-device-summary">—</span><button class="btn ghost small" type="button" data-action="refresh-storage"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-refresh"></use></svg>刷新</button></div>
+          </div>
+          <div id="storage-devices" class="device-chips"><p class="muted small">加载中…</p></div>
+        </article>
+
+        <details class="card loc-advanced">
+          <summary>高级：已保存的位置</summary>
+          <div class="loc-advanced-body">
+            <div class="card-head"><div><h3>已保存的位置</h3><p class="card-sub">「移除记录」仅从列表移除、不删除文件；「删除文件夹」会递归删除该位置的全部文件，不可恢复。</p></div><span class="muted small" id="loc-updated-at">—</span></div>
+            <div id="loc-list" class="loc-list"><p class="muted small">正在读取已保存的位置…</p></div>
+          </div>
+        </details>
+
+        <p class="lead" id="storage-lead" hidden>备份数据全部从磁盘实时读取。本页在共享根目录下选择或新建具体的备份子目录，布局为 <code>.guicang-devices/&lt;设备&gt;--&lt;12位ID&gt;/{.AllBackup,.AppBackup}/&lt;时间戳&gt;/</code>。若要更换整个备份存放位置，请前往「备份位置」。</p>
+        <article class="card" id="storage-candidate-card" hidden>
+          <div class="card-head"><h3>选择备份目录</h3><div class="card-head-actions"><span class="muted small">仅列出共享根目录下带 <code>.guicang-devices</code> 的候选目录</span><button class="btn ghost small" type="button" data-action="refresh-storage"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-refresh"></use></svg>刷新</button></div></div>
+          <div id="candidate-list" class="candidate-list"></div>
+          <div class="new-dir-row">
+            <label class="sr-only" for="new-dir-name">新目录名称</label>
+            <input id="new-dir-name" class="input" type="text" placeholder="新建目录名，例如 backups 或 手机备份" autocomplete="off" maxlength="80">
+            <button class="btn primary" type="button" data-action="create-dir">新建并选用</button>
+            <span class="hint">在共享根目录下创建该目录与空的 <code>.guicang-devices</code>。可填写多级相对路径（如 <code>storage/backups</code>）。</span>
+          </div>
         </article>
       </section>
 
@@ -812,110 +1028,7 @@
         </article>
       </section>
 
-      <!-- ====================== 目录与设备（共享根目录内的备份子目录） ====================== -->
-      <section class="panel" id="panel-storage" data-panel="storage" role="tabpanel" aria-label="目录与设备">
-        <p class="lead" id="storage-lead">备份数据全部从磁盘实时读取。本页在共享根目录下选择或新建具体的备份子目录，布局为 <code>.guicang-devices/&lt;设备&gt;--&lt;12位ID&gt;/{.AllBackup,.AppBackup}/&lt;时间戳&gt;/</code>。若要更换整个备份存放位置，请前往「备份位置」。</p>
-        <div id="storage-managed-note" class="notice notice-info" hidden><strong>备份位置由「备份位置」统一管理。</strong> 本页只读展示当前目录的容量与设备信息；更换存放位置请前往「备份位置」，后台会在保存后重启并自动应用新位置。<button class="btn ghost small" type="button" data-tab-link="locations">前往备份位置</button></div>
-        <div id="storage-warnings" class="notice notice-warn" hidden></div>
-
-        <div class="grid-2">
-          <article class="card capacity-card">
-            <div class="card-head"><h3>存储容量</h3><span class="muted small mono" id="cap-path">—</span></div>
-            <div class="cap-bar" role="img" aria-label="磁盘使用率"><div class="cap-fill" id="cap-fill"></div></div>
-            <div class="cap-legend">
-              <span>已用 <strong id="cap-used">—</strong></span>
-              <span>可用 <strong id="cap-free">—</strong></span>
-              <span>总计 <strong id="cap-total">—</strong></span>
-              <span class="cap-pct" id="cap-pct"></span>
-            </div>
-            <p class="hint" id="cap-hint">容量来自 Windows 卷信息接口 GetDiskFreeSpaceExW（无需管理员权限）。</p>
-          </article>
-
-          <article class="card selected-card">
-            <div class="card-head"><h3>当前备份目录</h3><span class="badge" id="selected-badge">未选择</span></div>
-            <p class="path-line" id="selected-path">—</p>
-            <p class="muted small">共享根目录：<span class="mono" id="share-root">—</span></p>
-            <div class="stat-row">
-              <div class="stat"><span class="stat-num" id="stat-devices">—</span><span class="stat-label">设备</span></div>
-              <div class="stat"><span class="stat-num" id="stat-records">—</span><span class="stat-label">备份记录</span></div>
-              <div class="stat"><span class="stat-num" id="stat-incomplete">—</span><span class="stat-label">未完成</span></div>
-              <div class="stat"><span class="stat-num" id="stat-size">—</span><span class="stat-label">记录总大小</span></div>
-            </div>
-          </article>
-        </div>
-
-        <article class="card" id="storage-candidate-card">
-          <div class="card-head"><h3>选择备份目录</h3><div class="card-head-actions"><span class="muted small">仅列出共享根目录下带 <code>.guicang-devices</code> 的候选目录</span><button class="btn ghost small" type="button" data-action="refresh-storage"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-refresh"></use></svg>刷新</button></div></div>
-          <div id="candidate-list" class="candidate-list"></div>
-          <div class="new-dir-row">
-            <label class="sr-only" for="new-dir-name">新目录名称</label>
-            <input id="new-dir-name" class="input" type="text" placeholder="新建目录名，例如 backups 或 手机备份" autocomplete="off" maxlength="80">
-            <button class="btn primary" type="button" data-action="create-dir">新建并选用</button>
-            <span class="hint">在共享根目录下创建该目录与空的 <code>.guicang-devices</code>。可填写多级相对路径（如 <code>storage/backups</code>）。</span>
-          </div>
-        </article>
-
-        <article class="card">
-          <div class="card-head"><h3>设备概览</h3><span class="muted small" id="storage-device-summary">—</span></div>
-          <div id="storage-devices" class="device-chips"><p class="muted small">加载中…</p></div>
-        </article>
-      </section>
-
-      <!-- ====================== 小米登录 ====================== -->
-      <section class="panel" id="panel-session" data-panel="session" role="tabpanel" aria-label="小米登录">
-        <p class="lead">后端按需启动协议子进程 <code>ui_bridge.py</code>，解析逐行 JSON 事件并通过 SSE 推送到本页。手机端实际备份链路由协议运行时负责；本页管理的是会话生命周期与状态。</p>
-        <div class="toolbar session-toolbar"><span class="muted small">扫码授权 · 发布本机存储服务 · 查看协议诊断</span><button class="btn ghost small" type="button" data-action="refresh-session"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-refresh"></use></svg>刷新状态</button></div>
-        <div id="protocol-unavailable" class="notice notice-warn" hidden></div>
-
-        <div class="grid-2 session-grid">
-          <article class="card session-card">
-            <div class="card-head"><h3>会话状态</h3><span class="state-badge" id="session-state-badge" data-state="idle">空闲</span></div>
-            <p class="state-desc" id="session-desc">尚未启动小米会话。</p>
-            <div id="session-error" class="notice notice-error" hidden></div>
-            <ol class="steps" id="session-steps">
-              <li data-step="1"><span class="step-num">1</span><div><strong>连接协议</strong><small>启动 Python 运行时，注入公共根证书</small></div></li>
-              <li data-step="2"><span class="step-num">2</span><div><strong>扫码授权</strong><small>用小米手机扫描二维码</small></div></li>
-              <li data-step="3"><span class="step-num">3</span><div><strong>授权与登记</strong><small>写入凭据并登记存储设备</small></div></li>
-              <li data-step="4"><span class="step-num">4</span><div><strong>发布服务</strong><small>公布存储名称，等待手机发现</small></div></li>
-            </ol>
-            <div class="actions-row">
-              <button class="btn primary" type="button" data-action="session-start" id="btn-session-start">开始扫码登录</button>
-              <button class="btn" type="button" data-action="session-start-resume" id="btn-session-resume">恢复已授权会话</button>
-              <button class="btn" type="button" data-action="session-stop" id="btn-session-stop">停止会话</button>
-              <button class="btn danger-ghost" type="button" data-action="session-logout" id="btn-session-logout">退出登录</button>
-            </div>
-            <dl class="kv" id="session-meta"></dl>
-          </article>
-
-          <article class="card qr-card">
-            <div class="card-head"><h3>扫码授权</h3><span class="muted small" id="qr-countdown"></span></div>
-            <div id="qr-area" class="qr-area">
-              <div class="qr-placeholder"><span class="qr-icon" aria-hidden="true">▦</span><p>尚未开始登录</p><small>点击「开始扫码登录」获取二维码</small></div>
-            </div>
-            <p class="hint">二维码来自协议子进程的 <code>qr</code> 事件，只保存在当前后端进程内存与本页面，不写入日志。若二维码过期，请重新开始登录。</p>
-          </article>
-        </div>
-
-        <div class="grid-2">
-          <article class="card">
-            <div class="card-head"><h3>协议运行时</h3><span class="muted small" id="protocol-state-pill">—</span></div>
-            <dl class="kv" id="protocol-meta"></dl>
-          </article>
-          <article class="card">
-            <div class="card-head"><h3>手机与发布状态</h3><span class="muted small">来自 <code>authorized</code> / <code>published</code> / <code>status</code> 事件</span></div>
-            <div id="session-extra" class="extra-box muted">暂无 status / published 事件。</div>
-          </article>
-        </div>
-
-        <article class="card">
-          <div class="card-head"><h3>协议 stderr / 诊断尾部</h3><span class="muted small">最多 80 行 · 敏感字段已脱敏</span></div>
-          <pre class="logbox" id="protocol-stderr">（暂无）</pre>
-        </article>
-        <article class="card">
-          <div class="card-head"><h3>最近事件</h3><span class="muted small">不含二维码图像内容 · 新事件在前</span></div>
-          <ol class="event-list" id="session-events"></ol>
-        </article>
-      </section>
+      <!-- /#xiaomi-workspace -->
 
       <!-- ====================== 运行日志 ====================== -->
       <section class="panel" id="panel-logs" data-panel="logs" role="tabpanel" aria-label="运行日志">
@@ -946,7 +1059,34 @@
 
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-<dialog id="confirm-dialog" class="dialog" aria-labelledby="dialog-title">
+  <!-- 小米扫码登录：点击「开始扫码登录」后才弹出的二维码窗口，不再常驻占一列。 -->
+  <dialog id="qr-dialog" class="dialog qr-dialog" aria-labelledby="qr-dialog-title">
+    <div class="dialog-form qr-dialog-form">
+      <div class="qr-dialog-head">
+        <div>
+          <span class="ws-device-switch-kicker">XIAOMI LOGIN · 扫码授权</span>
+          <h3 id="qr-dialog-title">用小米手机扫码登录</h3>
+        </div>
+        <button class="btn icon-btn qr-dialog-close" type="button" data-action="qr-close" aria-label="关闭扫码窗口" title="关闭">
+          <svg class="icon" aria-hidden="true"><use href="#i-x"></use></svg>
+        </button>
+      </div>
+      <div id="qr-area" class="qr-area">
+        <div class="qr-placeholder"><span class="qr-icon" aria-hidden="true">▦</span><p>正在准备登录…</p><small>请稍候，二维码会显示在这里</small></div>
+      </div>
+      <div class="qr-dialog-meta">
+        <span class="muted small" id="qr-countdown"></span>
+        <span class="muted small" id="qr-dialog-status">准备好后请用小米手机扫描二维码</span>
+      </div>
+      <p class="hint">二维码来自协议子进程，只保存在当前后端进程内存与本页面，不写入日志。扫码完成后窗口可关闭；二维码过期时点击下方按钮重新获取。</p>
+      <div class="dialog-actions">
+        <button class="btn" type="button" data-action="qr-close">关闭</button>
+        <button class="btn primary" type="button" data-action="session-restart">重新获取二维码</button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="confirm-dialog" class="dialog" aria-labelledby="dialog-title">
   <div class="dialog-form">
     <div class="dialog-icon" aria-hidden="true"><svg class="icon"><use href="#i-alert"></use></svg></div>
     <h3 id="dialog-title">确认操作</h3>

@@ -695,10 +695,10 @@ func (m *AppleManager) Status() AppleStatus {
 	storageProblem := false
 	if m.storage == nil {
 		storageProblem = true
-	} else if root, err := m.storage.SelectedRoot(); err != nil {
+	} else if root, err := m.storage.AppleRoot(); err != nil {
 		storageProblem = true
 	} else {
-		appleRoot = filepath.Join(root, appleDirName)
+		appleRoot = root
 	}
 	st.BackupRoot = appleRoot
 
@@ -719,6 +719,11 @@ func (m *AppleManager) Status() AppleStatus {
 	st.Connected = connected
 
 	st.Devices, st.Backups = appleBuildBackupViews(connected, m.scanAppleRoot(appleRoot))
+	// Recreate friendly alias dirs for devices whose canonical UDID dir exists
+	// and whose metadata name is now known. Best-effort: never blocks status.
+	for _, d := range st.Devices {
+		m.syncAppleAlias(appleRoot, d.UDID, d.Name)
+	}
 
 	switch {
 	case !tools.Found:
@@ -744,6 +749,13 @@ func (m *AppleManager) Status() AppleStatus {
 		st.Message += " 尚未选择可用的备份目录，无法读取或保存 Apple 备份。"
 	}
 	return st
+}
+
+// syncAppleAlias logs friendly-directory warnings but never fails the caller.
+func (m *AppleManager) syncAppleAlias(appleRoot, udid, name string) {
+	for _, w := range syncAppleDeviceAlias(appleRoot, udid, name) {
+		m.logf("alias: %s", w)
+	}
 }
 
 // appleBuildBackupViews groups scanned backups by device, merges live USB

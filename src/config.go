@@ -14,7 +14,7 @@ import (
 
 const (
 	appName       = "guicang-win"
-	appVersion    = "1.1.36-native.7"
+	appVersion    = "1.1.36-native.9"
 	upstreamVer   = "1.1.36"
 	appPrefix     = "/app/pengpai-yueqihe/"
 	defaultListen = "127.0.0.1:8080"
@@ -38,7 +38,9 @@ type Config struct {
 	AllowedHosts    []string
 
 	// Desktop edition (native.6).
-	BackupRoot string // effective backup root for this run (default <shareDir>\Backup)
+	BackupRoot string // effective BASE backup folder for this run (default <shareDir>)
+	XiaomiRoot string // effective Xiaomi protocol/SMB root (default <shareDir>\pengpaiback)
+	AppleRoot  string // effective Apple iOS backup root (default <shareDir>\apple)
 	Desktop    bool   // --desktop: managed by the desktop shell (primary private listener + optional public web listener)
 	WebListen  string // --web-listen: optional public web listener address (desktop mode)
 
@@ -166,9 +168,13 @@ func parseConfig(args []string, stdout, stderr io.Writer) (cfg Config, showVersi
 	} else {
 		cfg.ShareDir = filepath.Clean(cfg.ShareDir)
 	}
-	// Default backup root: the legacy <share-dir>\Backup. run() overrides this
-	// with desktop.backupRoot from ui-settings.json after reading preferences.
-	cfg.BackupRoot = filepath.Join(cfg.ShareDir, "Backup")
+	// Unified default base: <share-dir> itself, with canonical platform roots
+	// <share-dir>\pengpaiback and <share-dir>\apple. The legacy
+	// <share-dir>\Backup is only used during upgrade resolution when it holds
+	// existing data. run() overrides these from ui-settings.json + resolution.
+	cfg.BackupRoot = cfg.ShareDir
+	cfg.XiaomiRoot = filepath.Join(cfg.ShareDir, xiaomiPlatformDirName)
+	cfg.AppleRoot = filepath.Join(cfg.ShareDir, appleDirName)
 
 	if cfg.ProtocolDataDir == "" {
 		cfg.ProtocolDataDir = filepath.Join(cfg.DataDir, "protocol")

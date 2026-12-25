@@ -41,6 +41,9 @@ type StorageView struct {
 	Selected       string      `json:"selected"`
 	SelectedPath   string      `json:"selectedPath"`
 	SelectedExists bool        `json:"selectedExists"`
+	BasePath       string      `json:"basePath,omitempty"`
+	XiaomiRoot     string      `json:"xiaomiRoot,omitempty"`
+	AppleRoot      string      `json:"appleRoot,omitempty"`
 	Candidates     []Candidate `json:"candidates"`
 	Capacity       DiskUsage   `json:"capacity"`
 	Writable       bool        `json:"writable"`
@@ -66,11 +69,17 @@ type Storage struct {
 	log          *AppLog
 
 	// Managed mode (desktop backup-location configuration): shareDir is the
-	// parent of the configured backup root and the selection is forced to its
+	// parent of the configured Xiaomi root and the selection is forced to its
 	// basename. Generic candidate discovery and arbitrary Select() are disabled
-	// so Storage.SelectedRoot() always matches cfg.BackupRoot / the SMB root.
+	// so Storage.SelectedRoot() always matches the Xiaomi root / the SMB root.
 	managed   bool
 	forcedRel string
+
+	// Unified layout (managed mode): base root plus the Xiaomi protocol root and
+	// the Apple iOS backup root. nil for legacy unmanaged storage.
+	layout        *backupLayout
+	aliasMu       sync.Mutex
+	aliasWarnings []string
 }
 
 // NewStorage opens the legacy, unmanaged storage rooted at shareDir (keep
@@ -79,18 +88,86 @@ func NewStorage(dataDir, shareDir string, log *AppLog) (*Storage, error) {
 	return newStorage(dataDir, shareDir, "", log)
 }
 
-// NewStorageForBackupRoot opens storage for a configured backup root: the share
-// root is its parent and the selection is forced to its basename.
+// NewStorageForBackupRoot opens managed storage for a configured base path
+// (native.7 saved child roots such as <base>\pengpaiback are reinterpreted as
+// their base, so existing Xiaomi backups stay exactly where they are). It
+// creates the base/platform directories and exposes Xiaomi/Apple root accessors.
 func NewStorageForBackupRoot(dataDir, backupRoot string, log *AppLog) (*Storage, error) {
-	clean, err := normalizeBackupRootPath(backupRoot)
+	layout, err := deriveBackupLayout(backupRoot)
 	if err != nil {
 		return nil, err
 	}
-	base := filepath.Base(clean)
-	if base == "" || base == "." || base == string(filepath.Separator) {
-		return nil, fmt.Errorf("invalid backup root %q", backupRoot)
+	layout = migrateLegacyAppleRoot(layout, log)
+	return NewStorageWithLayout(dataDir, layout, log)
+}
+
+// NewStorageWithLayout builds managed storage from an already resolved unified
+// layout. Startup uses this so upgrade mappings (old default <share>\Backup
+// kept as a legacy Xiaomi root, Apple migration notes) are preserved instead of
+// being re-derived from the base path alone.
+func NewStorageWithLayout(dataDir string, layout backupLayout, log *AppLog) (*Storage, error) {
+	s, err := newStorageForLayout(dataDir, layout, log)
+	if err != nil {
+		return nil, err
 	}
-	return newStorage(dataDir, filepath.Dir(clean), base, log)
+	ferr, warnings := ensureLayoutDirs(*s.layout)
+	if ferr != nil {
+		return nil, ferr
+	}
+	s.mu.Lock()
+	s.layout.Warnings = append(s.layout.Warnings, warnings...)
+	s.mu.Unlock()
+	return s, nil
+}
+
+// newStorageForLayout builds managed storage around a derived layout. The
+// storage share root is the parent of the Xiaomi root and the forced selection
+// is its basename, preserving the existing protocol/SMB root semantics.
+func newStorageForLayout(dataDir string, layout backupLayout, log *AppLog) (*Storage, error) {
+	absData, err := filepath.Abs(dataDir)
+	if err != nil {
+		return nil, err
+	}
+	absBase, err := filepath.Abs(layout.BaseRoot)
+	if err != nil {
+		return nil, err
+	}
+	absXiaomi, err := filepath.Abs(layout.XiaomiRoot)
+	if err != nil {
+		return nil, err
+	}
+	absApple, err := filepath.Abs(layout.AppleRoot)
+	if err != nil {
+		return nil, err
+	}
+	layout.BaseRoot, layout.XiaomiRoot, layout.AppleRoot = filepath.Clean(absBase), filepath.Clean(absXiaomi), filepath.Clean(absApple)
+	shareDir := filepath.Dir(layout.XiaomiRoot)
+	forcedRel := filepath.Base(layout.XiaomiRoot)
+	if forcedRel == "" || forcedRel == "." || forcedRel == string(filepath.Separator) {
+		return nil, fmt.Errorf("invalid backup root %q", layout.XiaomiRoot)
+	}
+	if err := os.MkdirAll(absData, 0o755); err != nil {
+		return nil, fmt.Errorf("create data dir: %w", err)
+	}
+	if err := os.MkdirAll(shareDir, 0o755); err != nil {
+		return nil, fmt.Errorf("create backup base dir: %w", err)
+	}
+	realShare, err := filepath.EvalSymlinks(shareDir)
+	if err != nil {
+		return nil, fmt.Errorf("resolve backup base dir: %w", err)
+	}
+	s := &Storage{
+		dataDir:      filepath.Clean(absData),
+		shareDir:     filepath.Clean(shareDir),
+		shareReal:    filepath.Clean(realShare),
+		settingsPath: filepath.Join(absData, "settings.json"),
+		log:          log,
+		managed:      true,
+		forcedRel:    forcedRel,
+		layout:       &layout,
+	}
+	s.loadSelection()
+	return s, nil
 }
 
 func newStorage(dataDir, shareDir, forcedRel string, log *AppLog) (*Storage, error) {
@@ -204,8 +281,124 @@ func hasDevices(dir string) bool {
 	return err == nil && info.IsDir() && !isLinkOrReparse(info)
 }
 
-// ShareDir returns the configured (absolute) share root.
-func (s *Storage) ShareDir() string { return s.shareDir }
+// ShareDir returns the configured absolute share root. In managed unified mode
+// this is the configured base backup folder; unmanaged storage keeps its
+// original share root.
+func (s *Storage) ShareDir() string {
+	if s.layout != nil {
+		return s.layout.BaseRoot
+	}
+	return s.shareDir
+}
+
+// BaseRoot returns the configured base backup folder ("" when unmanaged and
+// nothing is selected).
+func (s *Storage) BaseRoot() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.layout != nil {
+		return s.layout.BaseRoot
+	}
+	if s.selectedRel == "" {
+		return ""
+	}
+	return s.lexical(s.selectedRel)
+}
+
+// XiaomiRoot returns the canonical Xiaomi protocol storage root
+// (<base>\pengpaiback for the unified layout, or the legacy root in place).
+func (s *Storage) XiaomiRoot() (string, error) {
+	s.mu.RLock()
+	layout := s.layout
+	s.mu.RUnlock()
+	if layout != nil {
+		return layout.XiaomiRoot, nil
+	}
+	return s.SelectedRoot()
+}
+
+// AppleRoot returns the canonical Apple iOS backup root. Managed unified
+// storage uses <base>\apple; legacy unmanaged storage keeps <selected>\apple.
+// The Apple root itself is not required to exist yet.
+func (s *Storage) AppleRoot() (string, error) {
+	s.mu.RLock()
+	layout := s.layout
+	s.mu.RUnlock()
+	if layout != nil {
+		if info, err := os.Lstat(layout.BaseRoot); err != nil || !info.IsDir() || isLinkOrReparse(info) {
+			return "", fmt.Errorf("%w: backup base directory is missing", ErrNotFound)
+		}
+		return layout.AppleRoot, nil
+	}
+	root, err := s.SelectedRoot()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(root, appleDirName), nil
+}
+
+// EffectiveLayout returns the unified layout for managed storage. Unmanaged
+// storage is reported as a legacy layout rooted at the selected directory.
+func (s *Storage) EffectiveLayout() backupLayout {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.layout != nil {
+		l := *s.layout
+		l.Warnings = append([]string{}, s.layout.Warnings...)
+		return l
+	}
+	if s.selectedRel == "" {
+		return backupLayout{}
+	}
+	root := s.lexical(s.selectedRel)
+	return newBackupLayout(root, root, filepath.Join(root, appleDirName), true)
+}
+
+// ConfiguredRel returns the relative selection to pass to Select() so the
+// configured Xiaomi root is active (managed mode only; otherwise "").
+func (s *Storage) ConfiguredRel() string {
+	if s.managed {
+		return s.forcedRel
+	}
+	return ""
+}
+
+// SyncFriendlyAliases recreates/synchronises the human-readable device alias
+// directories from canonical Xiaomi device dirs and Apple UDID dirs with known
+// metadata. Failures are logged and surfaced through LayoutWarnings only.
+func (s *Storage) SyncFriendlyAliases() {
+	if s == nil {
+		return
+	}
+	s.mu.RLock()
+	layout := s.layout
+	s.mu.RUnlock()
+	if layout == nil {
+		return
+	}
+	s.aliasMu.Lock()
+	warnings := syncLayoutAliases(*layout)
+	s.aliasMu.Unlock()
+	s.mu.Lock()
+	s.aliasWarnings = warnings
+	s.mu.Unlock()
+	for _, w := range warnings {
+		s.logf("layout: %s", w)
+	}
+}
+
+// LayoutWarnings returns persistent layout warnings plus the latest alias sync
+// warnings.
+func (s *Storage) LayoutWarnings() []string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := []string{}
+	if s.layout != nil {
+		out = append(out, s.layout.Warnings...)
+	}
+	out = append(out, s.aliasWarnings...)
+	return out
+}
 
 // SelectedRel returns the currently persisted selection ("" if none, "." for root).
 func (s *Storage) SelectedRel() string {
@@ -331,10 +524,16 @@ func (s *Storage) View() StorageView {
 	s.mu.RUnlock()
 
 	v := StorageView{
-		ShareDir:    shareReal,
+		ShareDir:    s.ShareDir(),
 		Selected:    rel,
 		Warnings:    []string{},
 		GeneratedAt: time.Now().Format(time.RFC3339),
+	}
+	eff := s.EffectiveLayout()
+	if eff.BaseRoot != "" {
+		v.BasePath = eff.BaseRoot
+		v.XiaomiRoot = eff.XiaomiRoot
+		v.AppleRoot = eff.AppleRoot
 	}
 	measure := shareReal
 	if rel != "" {
@@ -373,7 +572,11 @@ func (s *Storage) View() StorageView {
 		}
 	}
 	v.Capacity = diskUsage(measure)
-	v.Writable = dirWritable(shareReal)
+	writableBase := shareReal
+	if eff.BaseRoot != "" {
+		writableBase = eff.BaseRoot
+	}
+	v.Writable = dirWritable(writableBase)
 	return v
 }
 
