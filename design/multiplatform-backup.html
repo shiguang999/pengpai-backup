@@ -1,0 +1,1821 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>多端概览 · 澎湃备份</title>
+<meta name="description" content="澎湃备份多端备份工作台 · 界面设计原型（演示数据，不连接真实设备）">
+<style>
+/* ==========================================================================
+   澎湃备份 · 多端备份工作台 —— standalone HTML design prototype
+   Palette inherited from Pengpai Backup: ink #0B1F1C · teal #0F766E
+   emerald #10B981 · coral #F9735B · warm cream #F6F3EA · paper #FFFFFF
+   No external fonts, images, scripts or network requests.
+   ========================================================================== */
+:root{
+  --ink:#0B1F1C; --ink-2:#334743; --muted:#677772; --faint:#94A19C;
+  --cream:#F6F3EA; --bg:#F4F1E9; --surface:#FFFFFF; --surface-2:#FBFAF5;
+  --line:#E8E2D5; --line-soft:#F0ECE2; --line-strong:#D8D1C1;
+  --teal-900:#0B3B37; --teal-800:#0F5C55; --teal-700:#0F766E; --teal-600:#128A7D;
+  --emerald:#10B981; --emerald-soft:#E6F6EE; --coral:#F9735B; --coral-ink:#B5432E; --amber:#D9932B;
+  --apple:#E2684F; --apple-soft:#FFF0EA; --apple-ink:#B5432E;
+  --xiaomi:#DE8C22; --xiaomi-soft:#FFF4E2; --xiaomi-ink:#94600F;
+  --harmony:#0E8A75; --harmony-soft:#E7F6F1; --harmony-ink:#0B6B5C;
+  --radius:20px; --radius-md:16px; --radius-sm:10px;
+  --shadow-card:0 1px 2px rgba(11,31,28,.04), 0 16px 34px -26px rgba(11,31,28,.30);
+  --shadow-card-hover:0 2px 4px rgba(11,31,28,.05), 0 24px 42px -26px rgba(11,31,28,.34);
+  --font:"Segoe UI Variable Text","Segoe UI","Microsoft YaHei UI","Microsoft YaHei","PingFang SC","Noto Sans SC",system-ui,sans-serif;
+  --mono:"Cascadia Mono","Cascadia Code",Consolas,"SFMono-Regular",Menlo,monospace;
+  --sidebar-w:252px;
+}
+*,*::before,*::after{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{
+  margin:0; min-height:100vh; font-family:var(--font); font-size:14px; line-height:1.55; color:var(--ink);
+  background:
+    radial-gradient(900px 480px at 88% -12%, rgba(16,185,129,.075), transparent 62%),
+    radial-gradient(760px 440px at 4% 106%, rgba(249,115,91,.055), transparent 65%),
+    var(--cream);
+  -webkit-font-smoothing:antialiased; text-rendering:optimizeLegibility;
+}
+button,input,select,textarea{font:inherit;color:inherit}
+button{-webkit-tap-highlight-color:transparent}
+h1,h2,h3,h4,p{margin-top:0}
+a{color:var(--teal-700);text-decoration:none}
+::selection{background:rgba(16,185,129,.22)}
+*{scrollbar-width:thin;scrollbar-color:#C9CFC8 transparent}
+[hidden]{display:none!important}
+:focus-visible{outline:2px solid #128A7D;outline-offset:2px}
+.sidebar :focus-visible,.hero :focus-visible,.page-banner :focus-visible{outline-color:#8DEBD8}
+.svg-sprite{position:absolute;width:0;height:0;overflow:hidden}
+.icon{width:20px;height:20px;flex:none;display:inline-block;vertical-align:middle;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.icon--xs{width:14px;height:14px}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.muted{color:var(--muted)}
+
+/* ============================== App shell ============================== */
+.app{display:grid;grid-template-columns:var(--sidebar-w) minmax(0,1fr);min-height:100vh}
+.main-wrap{min-width:0;display:flex;flex-direction:column;min-height:100vh}
+
+/* ============================== Sidebar ============================== */
+.sidebar{
+  position:sticky;top:0;z-index:40;height:100vh;width:var(--sidebar-w);overflow-y:auto;
+  display:flex;flex-direction:column;gap:12px;padding:20px 14px 14px;color:rgba(246,243,234,.72);
+  background:linear-gradient(180deg,#0E2925 0%,#0B201D 46%,#081816 100%);
+  scrollbar-color:rgba(255,255,255,.18) transparent;
+}
+.sidebar::before{
+  content:"";position:absolute;inset:0;pointer-events:none;z-index:0;
+  background:
+    radial-gradient(280px 200px at 10% 0%, rgba(16,185,129,.20), transparent 70%),
+    radial-gradient(240px 230px at 112% 28%, rgba(249,115,91,.075), transparent 72%);
+}
+.sidebar>*{position:relative;z-index:1}
+.brand{display:flex;align-items:center;gap:11px;padding:4px 8px 14px;color:inherit;border-radius:12px}
+.brand:hover{text-decoration:none}
+.brand-mark{display:block;flex:none;width:40px;height:40px;border-radius:12px;overflow:hidden;box-shadow:0 10px 22px -10px rgba(0,0,0,.7),0 0 0 1px rgba(255,255,255,.10)}
+.brand-mark svg{display:block;width:100%;height:100%}
+.brand-name{font-size:18px;font-weight:700;letter-spacing:.4px;line-height:1.2;color:#F6F3EA}
+.brand-sub{margin-top:3px;font-size:9.5px;font-weight:600;letter-spacing:2.2px;color:rgba(246,243,234,.42)}
+.sidebar-nav{flex:1;display:flex;flex-direction:column;gap:14px;padding-top:4px}
+.nav-group{display:flex;flex-direction:column;gap:2px}
+.nav-label{margin:0;padding:4px 12px 5px;font-size:10.5px;font-weight:600;letter-spacing:1.4px;color:rgba(246,243,234,.36)}
+.nav-item{
+  position:relative;display:flex;align-items:center;gap:10px;width:100%;height:36px;padding:0 11px;border:0;border-radius:10px;
+  background:transparent;color:rgba(246,243,234,.68);font-size:13px;font-weight:500;text-align:left;cursor:pointer;
+  transition:background .18s ease,color .18s ease;
+}
+.nav-item .icon{width:18px;height:18px;opacity:.82}
+.nav-item:hover{background:rgba(255,255,255,.055);color:#F6F3EA}
+.nav-item.is-active{
+  background:linear-gradient(90deg,rgba(16,185,129,.24),rgba(16,185,129,.05));color:#F9F7F0;font-weight:600;
+  box-shadow:inset 0 0 0 1px rgba(94,234,212,.16);
+}
+.nav-item.is-active::before{content:"";position:absolute;left:0;top:9px;bottom:9px;width:3px;border-radius:0 3px 3px 0;background:var(--coral);box-shadow:0 0 10px rgba(249,115,91,.55)}
+.nav-item.is-active .icon{color:#7EE8CF;opacity:1}
+.nav-badge{margin-left:auto;display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:18px;padding:0 6px;border-radius:999px;background:rgba(255,255,255,.09);font-size:10px;font-weight:650;color:rgba(246,243,234,.72);font-variant-numeric:tabular-nums}
+.nav-item.is-active .nav-badge{background:rgba(64,224,196,.16);color:#B7F0DC}
+.nav-flag{margin-left:auto;display:inline-flex;align-items:center;height:18px;padding:0 6px;border-radius:6px;font-size:9.5px;font-weight:650;letter-spacing:.3px;white-space:nowrap}
+.nav-flag--ok{background:rgba(16,185,129,.14);color:#8DEBD8}
+.nav-flag--plan{background:rgba(249,115,91,.16);color:#FFC0AE}
+.nav-flag--eval{background:rgba(255,255,255,.07);color:rgba(246,243,234,.62)}
+.nav-item.is-active .nav-flag--plan{background:rgba(249,115,91,.24);color:#FFD3C7}
+.sidebar-foot{margin-top:auto;display:flex;flex-direction:column;gap:8px;padding-top:8px}
+.sidebar-utils{display:flex;gap:4px}
+.util-link{flex:1;display:inline-flex;align-items:center;gap:7px;height:32px;padding:0 9px;border:0;border-radius:9px;background:transparent;color:rgba(246,243,234,.52);font-size:12px;cursor:pointer;transition:background .18s,color .18s}
+.util-link .icon{width:15px;height:15px}
+.util-link:hover{background:rgba(255,255,255,.055);color:rgba(246,243,234,.9)}
+.nas-status{display:flex;align-items:center;gap:8px;height:38px;padding:0 11px;border-radius:11px;background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.06);font-size:11.5px;color:rgba(246,243,234,.58)}
+.nas-status b{font-weight:600;color:rgba(246,243,234,.86)}
+.nas-status code{margin-left:auto;padding:0;background:transparent;font-family:var(--mono);font-size:10px;color:rgba(246,243,234,.38)}
+.dot-live{position:relative;flex:none;width:7px;height:7px;border-radius:50%;background:#34D399;box-shadow:0 0 0 3px rgba(52,211,153,.14)}
+.dot-live::after{content:"";position:absolute;inset:-3px;border-radius:50%;border:1px solid rgba(52,211,153,.45);animation:pulseRing 2.6s ease-out infinite}
+@keyframes pulseRing{0%{transform:scale(.7);opacity:.8}70%,100%{transform:scale(1.7);opacity:0}}
+
+/* ============================== Topbar ============================== */
+.topbar{
+  position:sticky;top:0;z-index:30;display:flex;align-items:center;justify-content:space-between;gap:16px;
+  min-height:76px;padding:12px 28px;background:rgba(246,243,234,.86);
+  -webkit-backdrop-filter:blur(16px) saturate(1.1);backdrop-filter:blur(16px) saturate(1.1);
+  border-bottom:1px solid rgba(216,209,193,.55);
+}
+.page-heading{min-width:0}
+.page-title{margin:0;font-size:22px;font-weight:700;line-height:1.25;letter-spacing:-.3px;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.page-sub{margin:3px 0 0;font-size:12.5px;line-height:1.4;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.top-actions{display:flex;align-items:center;gap:9px;flex:none}
+.search{position:relative;display:flex;align-items:center;gap:7px;width:212px;height:38px;padding:0 9px 0 11px;border-radius:11px;background:rgba(255,255,255,.62);border:1px solid var(--line);color:var(--muted);transition:border-color .18s,box-shadow .18s,background .18s}
+.search:focus-within{background:#fff;border-color:#8FC9BF;box-shadow:0 0 0 3px rgba(18,138,125,.12);color:var(--teal-700)}
+.search>.icon{width:16px;height:16px;color:var(--faint)}
+.search:focus-within>.icon{color:var(--teal-700)}
+.search input{flex:1;min-width:0;height:100%;padding:0;border:0;outline:0;background:transparent;font-size:12.5px;color:var(--ink)}
+.search input::placeholder{color:var(--faint)}
+.search input::-webkit-search-cancel-button,.search input::-webkit-search-decoration{-webkit-appearance:none;display:none}
+.search kbd{flex:none;display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:6px;border:1px solid var(--line);background:rgba(255,255,255,.7);font-family:var(--mono);font-size:10.5px;color:var(--faint)}
+.search-clear{flex:none;display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;padding:0;border:0;border-radius:7px;background:rgba(11,31,28,.06);color:var(--muted);cursor:pointer}
+.search-clear:hover{background:rgba(11,31,28,.1);color:var(--ink)}
+.search-clear .icon{width:13px;height:13px}
+.nas-pill{display:inline-flex;align-items:center;gap:7px;height:38px;padding:0 12px;border-radius:11px;background:rgba(255,255,255,.68);border:1px solid var(--line);font-size:12px;color:var(--muted);white-space:nowrap}
+.nas-pill b{font-weight:650;color:var(--ink-2)}
+.nas-pill .nas-state{color:#0A7A5B;font-weight:600}
+
+/* ============================== Buttons ============================== */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;height:38px;padding:0 14px;border-radius:11px;border:1px solid transparent;font-size:13px;font-weight:600;line-height:1;white-space:nowrap;cursor:pointer;transition:transform .16s ease,box-shadow .18s ease,background .18s ease,border-color .18s ease,filter .18s ease}
+.btn .icon{width:16px;height:16px}
+.btn:active{transform:translateY(1px)}
+.btn-primary{background:linear-gradient(135deg,#0F7C72 0%,#0C5E56 100%);color:#FFFDF7;box-shadow:0 10px 20px -12px rgba(15,118,110,.72),inset 0 1px 0 rgba(255,255,255,.16)}
+.btn-primary:hover{filter:brightness(1.06);box-shadow:0 12px 24px -12px rgba(15,118,110,.85),inset 0 1px 0 rgba(255,255,255,.16)}
+.btn-cream{background:#F6F3EA;color:#0B3B37;box-shadow:0 10px 24px -12px rgba(0,0,0,.55),inset 0 1px 0 #fff}
+.btn-cream:hover{background:#fff}
+.btn-ghost{background:rgba(246,243,234,.055);color:#F6F3EA;border-color:rgba(255,255,255,.20)}
+.btn-ghost:hover{background:rgba(246,243,234,.12);border-color:rgba(255,255,255,.36)}
+.btn-outline{background:#fff;border-color:var(--line);color:var(--ink);box-shadow:0 1px 2px rgba(11,31,28,.04)}
+.btn-outline:hover{border-color:#CFC7B6;background:#FDFCF8}
+.btn:disabled,.btn[aria-disabled="true"]{cursor:not-allowed;opacity:.6;box-shadow:none;filter:none;transform:none}
+.btn--sm{height:34px;padding:0 12px;font-size:12px;border-radius:10px}
+.btn-text{border:0;background:none;padding:6px 8px;border-radius:8px;font-size:11.5px;color:var(--muted);cursor:pointer;white-space:nowrap}
+.btn-text:hover{color:var(--ink);background:rgba(11,31,28,.045)}
+.btn-text:disabled{opacity:.42;cursor:not-allowed;background:none}
+.icon-btn{display:inline-flex;align-items:center;justify-content:center;width:38px;height:38px;padding:0;border-radius:11px;border:1px solid var(--line);background:rgba(255,255,255,.68);color:var(--ink-2);cursor:pointer;transition:background .18s,color .18s,border-color .18s}
+.icon-btn:hover{background:#fff;color:var(--ink);border-color:#D5CDBD}
+.icon-btn .icon{width:18px;height:18px}
+.icon-btn--plain{width:32px;height:32px;border:0;border-radius:10px;background:transparent;color:var(--muted)}
+.icon-btn--plain:hover{background:rgba(11,31,28,.06);color:var(--ink);border-color:transparent}
+.is-spinning .icon{animation:spin .65s linear}
+@keyframes spin{to{transform:rotate(360deg)}}
+.link-btn{display:inline-flex;align-items:center;gap:5px;padding:2px 0;border:0;border-radius:6px;background:none;color:var(--teal-700);font-size:12.5px;font-weight:650;cursor:pointer;white-space:nowrap}
+.link-btn .icon{width:15px;height:15px;transition:transform .18s ease}
+.link-btn:hover{color:var(--teal-900)}
+.link-btn:hover .icon{transform:translateX(2px)}
+
+/* ============================== Main / views ============================== */
+.main{flex:1;width:100%;max-width:1400px;margin:0 auto;padding:20px 28px 16px}
+.view{display:none}
+.view.is-active{display:block;animation:viewIn .32s cubic-bezier(.2,.75,.25,1) both}
+@keyframes viewIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow-card)}
+.card-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:15px 18px 9px}
+.card-title{display:flex;align-items:center;gap:8px;margin:0;font-size:14.5px;font-weight:700;line-height:1.35;letter-spacing:-.1px;color:var(--ink)}
+.card-sub{margin:4px 0 0;font-size:11.5px;line-height:1.55;color:var(--muted)}
+.demo-tag{display:inline-flex;align-items:center;gap:4px;height:20px;padding:0 7px;border-radius:6px;background:#F4F1E9;border:1px dashed #DDD5C4;color:#8B7D65;font-size:10px;font-weight:600;letter-spacing:.2px;white-space:nowrap}
+
+/* ============================== Platform glyphs ============================== */
+.pglyph{
+  position:relative;display:inline-flex;align-items:center;justify-content:center;flex:none;width:46px;height:46px;
+  font-weight:800;font-size:20px;line-height:1;color:#fff;letter-spacing:-.2px;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.30),0 8px 14px -10px rgba(11,31,28,.55);
+  -webkit-user-select:none;user-select:none;
+}
+.pglyph--apple{border-radius:15px;background:linear-gradient(140deg,#F69279 0%,#D95A43 100%);font-family:"Segoe UI","Helvetica Neue",Arial,sans-serif;letter-spacing:-.6px;font-weight:800}
+.pglyph--xiaomi{border-radius:50%;background:linear-gradient(140deg,#F7B64D 0%,#DB8218 100%);font-weight:700}
+.pglyph--harmony{border-radius:16px;background:linear-gradient(140deg,#2FC5A7 0%,#0B7D6B 100%);font-weight:700}
+.pglyph--sm{width:32px;height:32px;font-size:14px}
+.pglyph--sm.pglyph--apple{border-radius:10px;font-size:15px}
+.pglyph--sm.pglyph--harmony{border-radius:10px;font-size:14px}
+.pglyph--lg{width:54px;height:54px;font-size:23px;border-radius:17px}
+.pglyph--lg.pglyph--xiaomi{border-radius:50%;font-size:22px}
+.pglyph--xl{width:64px;height:64px;font-size:27px;border-radius:20px}
+.pglyph--xl.pglyph--xiaomi{border-radius:50%;font-size:26px}
+.pglyph--xs{width:22px;height:22px;font-size:10.5px;border-radius:7px;box-shadow:none}
+.pglyph--xs.pglyph--xiaomi{font-size:11px;border-radius:50%}
+
+/* ============================== Pills ============================== */
+.pill{display:inline-flex;align-items:center;gap:5px;height:23px;padding:0 8px;border-radius:999px;font-size:10.5px;font-weight:650;line-height:1;white-space:nowrap;letter-spacing:.1px}
+.pill i{width:5px;height:5px;border-radius:50%;background:currentColor;flex:none}
+.pill--ok{background:#E7F6EE;color:#0A7A5B}
+.pill--amber{background:#FFF4E2;color:#94600F}
+.pill--coral{background:#FFF0EA;color:#B5432E}
+.pill--neutral{background:#F1EEE6;color:#69766F}
+.pill--mint{background:#E6F6F3;color:#0B6B5C}
+
+/* ============================== Overview hero ============================== */
+.hero{
+  position:relative;isolation:isolate;overflow:hidden;display:flex;align-items:center;justify-content:space-between;gap:20px;
+  min-height:230px;padding:22px 30px 22px 32px;border-radius:24px;color:#F6F3EA;
+  background:
+    radial-gradient(520px 300px at 86% 8%, rgba(64,224,196,.25), transparent 64%),
+    radial-gradient(440px 300px at 102% 104%, rgba(249,115,91,.23), transparent 70%),
+    linear-gradient(116deg,#08231F 0%,#0B3E38 46%,#0E5F53 100%);
+  box-shadow:0 26px 48px -30px rgba(8,35,31,.78),inset 0 1px 0 rgba(255,255,255,.08);
+}
+.hero::before{
+  content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
+  background-image:linear-gradient(rgba(255,255,255,.038) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.038) 1px,transparent 1px);
+  background-size:44px 44px;
+  -webkit-mask-image:linear-gradient(90deg,transparent 0%,rgba(0,0,0,.55) 52%,#000 100%);mask-image:linear-gradient(90deg,transparent 0%,rgba(0,0,0,.55) 52%,#000 100%);
+}
+.hero::after{content:"";position:absolute;left:32px;bottom:0;width:92px;height:2px;border-radius:2px 2px 0 0;background:linear-gradient(90deg,var(--coral),rgba(249,115,91,0));opacity:.85}
+.hero-copy{position:relative;z-index:2;min-width:0;max-width:640px}
+.hero-eyebrow{display:flex;align-items:center;gap:9px;font-size:10.5px;font-weight:650;letter-spacing:1.8px;color:#9DE8D5}
+.hero-eyebrow::before{content:"";width:22px;height:1px;background:linear-gradient(90deg,#F9735B,#FFB8A6)}
+.hero h2{margin:10px 0 8px;font-size:34px;line-height:1.24;font-weight:700;letter-spacing:-.6px;color:#FBF8EF}
+.hero h2 .hl{color:#B4F3DE}
+.hero p{margin:0;max-width:580px;font-size:13.5px;line-height:1.75;color:rgba(246,243,234,.72);text-wrap:pretty}
+.hero-actions{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:16px}
+.hero-stage{position:relative;flex:0 0 372px;width:372px;height:190px;margin-right:2px}
+.stage-rings{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
+.hero-hub{
+  position:absolute;left:50%;top:50%;width:86px;height:86px;padding:10px;transform:translate(-50%,-50%);border-radius:25px;
+  background:rgba(246,243,234,.075);box-shadow:0 0 0 1px rgba(246,243,234,.13),0 0 0 12px rgba(246,243,234,.035),0 26px 40px -16px rgba(0,0,0,.65);
+}
+.hero-hub svg{display:block;width:100%;height:100%;border-radius:17px;filter:drop-shadow(0 8px 12px rgba(0,0,0,.32))}
+.hero-chip{
+  position:absolute;z-index:2;display:flex;align-items:center;gap:8px;padding:6px 11px 6px 6px;border-radius:14px;
+  background:rgba(250,247,239,.97);color:#142925;white-space:nowrap;
+  box-shadow:0 18px 30px -16px rgba(0,0,0,.6),0 0 0 1px rgba(255,255,255,.45);
+  animation:floatChip 7.5s ease-in-out infinite;
+}
+.hero-chip .pglyph{width:30px;height:30px;font-size:13px;box-shadow:inset 0 1px 0 rgba(255,255,255,.28)}
+.hero-chip b{display:block;font-size:11.5px;font-weight:700;line-height:1.25;letter-spacing:.1px}
+.hero-chip span{display:block;margin-top:1px;font-size:10px;line-height:1.3;color:#62736E}
+.hero-chip--apple{left:0;top:20px;animation-delay:-1.2s}
+.hero-chip--xiaomi{right:0;top:6px;animation-delay:-3.4s}
+.hero-chip--harmony{left:112px;bottom:2px;animation-delay:-5.6s}
+@keyframes floatChip{0%,100%{transform:translateY(0)}50%{transform:translateY(-5px)}}
+
+/* ============================== Overview devices ============================== */
+.section-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:16px 0 10px;min-height:34px}
+.filter-row{display:flex;align-items:center;gap:11px;flex-wrap:wrap;min-width:0}
+.filter-label{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:650;color:var(--ink-2);white-space:nowrap}
+.filter-label .filter-total{font-size:10.5px;font-weight:600;color:var(--faint);font-variant-numeric:tabular-nums}
+.seg{display:inline-flex;align-items:center;gap:2px;padding:3px;border-radius:11px;background:rgba(11,31,28,.055);border:1px solid rgba(11,31,28,.035)}
+.seg-btn{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 11px;border:0;border-radius:8px;background:transparent;color:var(--muted);font-size:12px;font-weight:600;white-space:nowrap;cursor:pointer;transition:background .18s,color .18s,box-shadow .18s}
+.seg-btn .n{font-size:10px;font-weight:650;color:var(--faint);font-variant-numeric:tabular-nums}
+.seg-btn:hover{color:var(--ink)}
+.seg-btn[aria-pressed="true"]{background:#fff;color:var(--ink);box-shadow:0 1px 2px rgba(11,31,28,.08),0 4px 10px -6px rgba(11,31,28,.22)}
+.seg-btn[aria-pressed="true"] .n{color:var(--teal-700)}
+.seg-dot{width:6px;height:6px;border-radius:50%;flex:none;background:var(--c,#999)}
+.seg-dot--apple{--c:#E2684F}.seg-dot--xiaomi{--c:#DE8C22}.seg-dot--harmony{--c:#0E8A75}
+.filter-count{font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+.device-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.device-card{
+  --accent:#0E8A75;--accent-bg:#E7F6F1;--accent-ink:#0B6B5C;--accent-soft:rgba(16,185,129,.14);
+  position:relative;isolation:isolate;overflow:hidden;display:flex;flex-direction:column;min-height:226px;padding:17px 18px 14px;
+  background:#fff;border:1px solid var(--line);border-radius:20px;box-shadow:var(--shadow-card);cursor:pointer;
+  transition:transform .22s ease,box-shadow .22s ease,border-color .22s ease;
+}
+.device-card[data-platform="apple"]{--accent:#E2684F;--accent-bg:#FFF0EA;--accent-ink:#B5432E;--accent-soft:rgba(249,115,91,.15)}
+.device-card[data-platform="xiaomi"]{--accent:#DE8C22;--accent-bg:#FFF4E2;--accent-ink:#94600F;--accent-soft:rgba(222,140,34,.16)}
+.device-card[data-platform="harmony"]{--accent:#0E8A75;--accent-bg:#E7F6F1;--accent-ink:#0B6B5C;--accent-soft:rgba(16,185,129,.15)}
+.device-card::before{content:"";position:absolute;z-index:-1;top:0;left:0;right:0;height:3px;background:linear-gradient(90deg,var(--accent),rgba(255,255,255,0) 72%);opacity:.92}
+.device-card::after{content:"";position:absolute;z-index:-1;top:-64px;right:-44px;width:190px;height:170px;border-radius:50%;background:radial-gradient(closest-side,var(--accent-soft),rgba(255,255,255,0));pointer-events:none}
+.device-card:hover{transform:translateY(-3px);border-color:#D9D2C3;box-shadow:var(--shadow-card-hover)}
+.device-card:focus-within{border-color:#B9D8D1}
+.device-head{display:flex;align-items:center;gap:11px;min-width:0}
+.device-head .pglyph{width:46px;height:46px}
+.device-id{flex:1;min-width:0}
+.device-title-btn{display:block;max-width:100%;margin:0;padding:0;border:0;border-radius:5px;background:none;text-align:left;cursor:pointer}
+.device-name{display:block;font-size:15.5px;font-weight:700;line-height:1.3;letter-spacing:-.1px;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.device-title-btn:hover .device-name{color:var(--teal-700)}
+.device-sub{display:flex;align-items:center;gap:6px;margin-top:3px;font-size:11.5px;line-height:1.3;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.device-meta{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:13px;padding-top:11px;border-top:1px dashed var(--line)}
+.meta-k{display:block;margin-bottom:3px;font-size:10.5px;line-height:1.3;color:var(--faint);letter-spacing:.2px}
+.meta-v{display:block;font-size:13px;font-weight:650;line-height:1.35;letter-spacing:-.05px;color:var(--ink);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.meta-v.is-muted{color:#8C9792;font-weight:550}
+.meta-v small{font-size:10.5px;font-weight:500;color:var(--faint);margin-left:2px}
+.device-note{display:flex;align-items:center;gap:7px;min-height:33px;margin-top:10px;padding:7px 10px;border-radius:10px;background:var(--surface-2);border:1px solid var(--line-soft);font-size:11px;line-height:1.4;color:var(--ink-2);min-width:0}
+.device-note .icon{width:14px;height:14px;color:var(--accent)}
+.device-note span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.device-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:auto;padding-top:11px}
+.state-text{min-width:0;font-size:11.5px;line-height:1.4;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.empty-state{display:flex;flex-direction:column;align-items:center;gap:6px;padding:30px 18px 32px;border:1px dashed #D9D1C1;border-radius:18px;background:rgba(255,255,255,.5);text-align:center}
+.empty-state .empty-icon{display:flex;align-items:center;justify-content:center;width:44px;height:44px;margin-bottom:4px;border-radius:14px;background:#F1EEE6;color:#8C9792}
+.empty-state b{font-size:13px;font-weight:650;color:var(--ink-2)}
+.empty-state p{margin:0;font-size:11.5px;color:var(--muted)}
+.empty-state .btn{margin-top:8px}
+.device-add{display:none;flex-direction:column;align-items:center;justify-content:center;gap:7px;min-height:226px;padding:20px;border:1.5px dashed #D3CBBA;border-radius:20px;background:rgba(255,255,255,.42);color:var(--ink-2);text-align:center;cursor:pointer;transition:border-color .2s,background .2s,transform .2s ease}
+.device-add:hover{border-color:#8FC9BF;background:rgba(255,255,255,.72);transform:translateY(-2px)}
+.device-add-icon{display:inline-flex;align-items:center;justify-content:center;width:42px;height:42px;border-radius:13px;background:#fff;border:1px solid var(--line);color:var(--teal-700);box-shadow:0 8px 16px -12px rgba(11,31,28,.35)}
+.device-add-icon .icon{width:18px;height:18px}
+.device-add-title{font-size:13px;font-weight:650;color:var(--ink)}
+.device-add-sub{max-width:200px;font-size:11px;line-height:1.55;color:var(--muted)}
+
+/* Narrow desktop / tablet: two cards per row plus an explicit connect tile. */
+@media (max-width:1179px) and (min-width:861px){
+  .device-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .device-add{display:flex}
+  .devices-view .add-strip{display:none}
+}
+
+/* ============================== Overview lower ============================== */
+.overview-lower{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(300px,.85fr);gap:16px;align-items:stretch;margin-top:16px}
+.recent-card{display:flex;flex-direction:column;min-width:0}
+.recent-card .card-head{padding-bottom:4px}
+.recent-list{list-style:none;margin:0;padding:2px 8px 8px;flex:1}
+.recent-row{display:grid;grid-template-columns:minmax(0,1fr) 82px 90px 86px;align-items:center;gap:10px;min-height:46px;padding:6px 10px;border-radius:12px;transition:background .16s ease}
+.recent-row+.recent-row{margin-top:1px}
+.recent-row:hover{background:var(--surface-2)}
+.recent-main{display:flex;align-items:center;gap:10px;min-width:0}
+.recent-text{min-width:0}
+.recent-name{display:flex;align-items:center;gap:6px;min-width:0;font-size:12.5px;font-weight:650;line-height:1.4;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.recent-name .tag-demo{flex:none;display:inline-flex;align-items:center;height:16px;padding:0 4px;border-radius:4px;background:#FBF1E2;border:1px solid #F1E2CB;color:#9A6B3E;font-size:9px;font-weight:650;line-height:1}
+.recent-sub{margin-top:1px;font-size:11px;line-height:1.4;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.recent-sub .sep{color:#C6BFB0;margin:0 3px}
+.recent-size,.recent-time{font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
+.recent-size{font-weight:650;color:var(--ink-2);font-size:12px}
+.recent-pill{justify-self:end}
+.recent-empty{padding:26px 16px 30px;text-align:center;font-size:12px;color:var(--muted)}
+.recent-foot{margin:0 18px 13px;padding-top:10px;border-top:1px dashed var(--line);font-size:10.5px;color:var(--faint);line-height:1.5}
+
+.storage-card{display:flex;flex-direction:column;min-width:0}
+.storage-card .card-head{padding-bottom:2px}
+.storage-body{display:flex;align-items:center;gap:16px;padding:4px 18px 10px}
+.donut{position:relative;flex:none;width:108px;height:108px}
+.donut svg{display:block;width:100%;height:100%;transform:rotate(-90deg)}
+.donut-center{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
+.donut-center b{font-size:21px;font-weight:700;line-height:1.1;letter-spacing:-.5px;color:var(--ink);font-variant-numeric:tabular-nums}
+.donut-center span{margin-top:2px;font-size:10px;color:var(--muted)}
+.legend{flex:1;min-width:0;margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:8px}
+.legend li{display:flex;align-items:center;gap:7px;min-width:0;font-size:11.5px;color:var(--ink-2);white-space:nowrap}
+.legend i{flex:none;width:8px;height:8px;border-radius:3px;background:var(--c)}
+.legend i.is-track{background:#EFEBE1;box-shadow:inset 0 0 0 1px #E3DDD0}
+.legend .val{margin-left:auto;padding-left:8px;font-weight:650;color:var(--ink);font-variant-numeric:tabular-nums;font-size:11.5px}
+.storage-foot{display:flex;align-items:center;gap:10px;margin:auto 16px 14px;padding-top:11px;border-top:1px dashed var(--line)}
+.storage-foot>.icon{width:16px;height:16px;color:var(--teal-700)}
+.storage-foot-text{min-width:0}
+.storage-foot-text b{display:block;font-size:12px;font-weight:650;line-height:1.35;color:var(--ink)}
+.storage-foot-text span{display:block;margin-top:1px;font-size:10.5px;line-height:1.4;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.switch{position:relative;flex:none;margin-left:auto;width:36px;height:21px;padding:2px;border:0;border-radius:999px;background:#DCD6C9;cursor:pointer;transition:background .2s ease}
+.switch::after{content:"";position:absolute;left:2px;top:2px;width:17px;height:17px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(11,31,28,.28);transition:transform .2s cubic-bezier(.3,.7,.3,1)}
+.switch[aria-checked="true"]{background:var(--teal-700)}
+.switch[aria-checked="true"]::after{transform:translateX(15px)}
+
+/* ============================== Shared banners (Apple / Harmony) ============================== */
+.page-banner{
+  position:relative;isolation:isolate;overflow:hidden;display:flex;align-items:center;justify-content:space-between;gap:26px;
+  padding:23px 28px;border-radius:24px;color:#F6F3EA;min-height:174px;
+  box-shadow:0 24px 46px -30px rgba(8,35,31,.78),inset 0 1px 0 rgba(255,255,255,.08);
+}
+.page-banner::before{
+  content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
+  background-image:linear-gradient(rgba(255,255,255,.035) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.035) 1px,transparent 1px);
+  background-size:42px 42px;
+  -webkit-mask-image:linear-gradient(90deg,transparent 0%,rgba(0,0,0,.5) 48%,#000 100%);mask-image:linear-gradient(90deg,transparent 0%,rgba(0,0,0,.5) 48%,#000 100%);
+}
+.page-banner--apple{background:radial-gradient(480px 270px at 92% 10%, rgba(249,115,91,.26), transparent 68%),radial-gradient(420px 280px at 6% 104%, rgba(16,185,129,.15), transparent 70%),linear-gradient(116deg,#0A2421 0%,#113B36 52%,#3E2B26 100%)}
+.page-banner--harmony{background:radial-gradient(480px 270px at 92% 10%, rgba(64,224,196,.23), transparent 68%),radial-gradient(420px 280px at 6% 104%, rgba(249,115,91,.14), transparent 70%),linear-gradient(116deg,#082420 0%,#0B3E38 50%,#0E5B50 100%)}
+.banner-copy{position:relative;z-index:1;min-width:0;max-width:640px}
+.banner-eyebrow{display:flex;align-items:center;gap:9px;font-size:10.5px;font-weight:650;letter-spacing:1.7px;color:#9DE8D5}
+.banner-eyebrow::before{content:"";width:22px;height:1px;background:linear-gradient(90deg,#F9735B,#FFB8A6)}
+.page-banner--apple .banner-eyebrow{color:#FFC7B8}
+.page-banner h2{margin:9px 0 7px;font-size:26px;font-weight:700;line-height:1.32;letter-spacing:-.35px;color:#FBF8EF}
+.page-banner p{margin:0;max-width:580px;font-size:12.5px;line-height:1.75;color:rgba(246,243,234,.72);text-wrap:pretty}
+.banner-tags{display:flex;flex-wrap:wrap;gap:7px;margin-top:13px}
+.btag{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 9px;border-radius:999px;background:rgba(246,243,234,.085);border:1px solid rgba(246,243,234,.14);font-size:10.5px;font-weight:600;letter-spacing:.2px;color:rgba(246,243,234,.86);white-space:nowrap}
+.btag i{flex:none;width:5px;height:5px;border-radius:50%;background:#8DEBD8}
+.btag--warn{background:rgba(249,115,91,.16);border-color:rgba(249,115,91,.26);color:#FFD3C7}
+.btag--warn i{background:#FFB4A2}
+.btag--plain i{background:rgba(246,243,234,.5)}
+.mode-panel{position:relative;z-index:1;flex:none;display:flex;align-items:stretch;padding:11px;border-radius:18px;background:rgba(8,26,24,.44);border:1px solid rgba(255,255,255,.11);box-shadow:0 18px 34px -22px rgba(0,0,0,.6)}
+.mode-step{display:flex;align-items:flex-start;gap:10px;width:176px;padding:8px 10px}
+.mode-icon{display:flex;align-items:center;justify-content:center;flex:none;width:32px;height:32px;border-radius:10px;background:rgba(249,115,91,.16);color:#FFB4A2}
+.mode-icon .icon{width:17px;height:17px}
+.mode-step--wifi .mode-icon{background:rgba(64,224,196,.14);color:#8DEBD8}
+.mode-step b{display:block;font-size:12px;font-weight:650;line-height:1.4;color:#FBF8EF;white-space:nowrap}
+.mode-step span{display:block;margin-top:2px;font-size:10.5px;line-height:1.45;color:rgba(246,243,234,.55);white-space:nowrap}
+.mode-arrow{display:flex;align-items:center;flex:none;color:rgba(246,243,234,.4)}
+.mode-arrow .icon{width:16px;height:16px}
+.phase-panel{position:relative;z-index:1;flex:none;width:316px;padding:12px;border-radius:18px;background:rgba(8,26,24,.44);border:1px solid rgba(255,255,255,.11);box-shadow:0 18px 34px -22px rgba(0,0,0,.6);display:flex;flex-direction:column;gap:0}
+.phase-step{display:flex;align-items:center;gap:10px;padding:8px 9px}
+.phase-no{display:inline-flex;align-items:center;justify-content:center;flex:none;width:31px;height:31px;border-radius:10px;font-family:var(--mono);font-size:11px;font-weight:600;letter-spacing:.3px;background:rgba(64,224,196,.16);color:#9DE8D5}
+.phase-step--second .phase-no{background:rgba(249,115,91,.15);color:#FFB4A2}
+.phase-text{min-width:0;flex:1}
+.phase-text b{display:block;font-size:12px;font-weight:650;line-height:1.4;color:#FBF8EF;white-space:nowrap}
+.phase-text span{display:block;margin-top:2px;font-size:10.5px;line-height:1.4;color:rgba(246,243,234,.55);white-space:nowrap}
+.phase-state{flex:none;font-size:10px;font-weight:650;padding:3px 8px;border-radius:999px;background:rgba(16,185,129,.2);color:#A7F3D0;white-space:nowrap}
+.phase-state--warn{background:rgba(249,115,91,.18);color:#FFC7B8}
+.phase-link{display:flex;align-items:center;gap:8px;padding:0 18px;height:10px;color:rgba(255,255,255,.2)}
+.phase-link::before{content:"";height:10px;width:1px;margin-left:24px;border-left:1px dashed rgba(255,255,255,.26)}
+
+/* ============================== Apple detail ============================== */
+.stepper-card{margin-top:14px}
+.stepper-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 18px 9px}
+.stepper-head .card-title{font-size:14px}
+.stepper-progress{display:inline-flex;align-items:center;gap:7px;font-size:11px;color:var(--muted);white-space:nowrap}
+.stepper-progress b{font-weight:650;color:var(--ink);font-variant-numeric:tabular-nums}
+.steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;padding:0 16px}
+.step{display:flex;align-items:center;gap:10px;padding:9px 12px;border:1px solid var(--line-soft);border-radius:13px;background:var(--surface-2);text-align:left;cursor:pointer;transition:border-color .2s,background .2s,box-shadow .2s;min-width:0}
+.step:hover{border-color:#DCD4C4;background:#fff}
+.step-num{display:inline-flex;align-items:center;justify-content:center;flex:none;width:26px;height:26px;border-radius:50%;background:#EFEBE1;color:var(--faint);font-size:11.5px;font-weight:700;font-variant-numeric:tabular-nums;transition:background .2s,color .2s,box-shadow .2s}
+.step-num .icon{width:14px;height:14px}
+.step-text{min-width:0}
+.step-title{display:block;font-size:12.5px;font-weight:650;line-height:1.35;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.step-hint{display:block;margin-top:1px;font-size:10.5px;line-height:1.4;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.step[data-state="done"] .step-num{background:var(--emerald-soft);color:#0A7A5B}
+.step[data-state="done"] .step-title{color:var(--ink-2)}
+.step[data-state="current"]{background:#fff;border-color:rgba(226,104,79,.44);box-shadow:0 8px 20px -14px rgba(226,104,79,.5),inset 0 0 0 1px rgba(226,104,79,.08)}
+.step[data-state="current"] .step-num{background:var(--apple);color:#fff;box-shadow:0 4px 10px -4px rgba(226,104,79,.65)}
+.step[data-state="current"] .step-title{color:var(--ink)}
+.step-detail{display:flex;align-items:center;gap:9px;min-height:40px;margin:9px 16px 0;padding:9px 12px;border-radius:11px;background:#FBF7EF;border:1px dashed #E8DFCE;font-size:12px;line-height:1.55;color:var(--ink-2)}
+.step-detail .icon{width:15px;height:15px;color:var(--apple);flex:none}
+.stepper-actions{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 16px 13px}
+.stepper-actions .left{display:flex;align-items:center;gap:4px}
+.stepper-actions .right{display:flex;align-items:center;gap:8px}
+.detail-grid{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(300px,.85fr);gap:16px;align-items:stretch;margin-top:14px}
+.timeline-card{display:flex;flex-direction:column;min-width:0}
+.timeline{list-style:none;margin:0;padding:2px 12px 6px;flex:1}
+.timeline-row{display:grid;grid-template-columns:20px minmax(0,1fr) auto auto;align-items:start;gap:10px;padding:8px 4px}
+.tl-marker{position:relative;display:flex;justify-content:center;align-self:stretch;padding-top:4px}
+.tl-marker::before{content:"";position:absolute;left:50%;top:17px;bottom:-20px;width:1px;background:linear-gradient(#E4DCCB,#F0ECE2)}
+.timeline-row:last-child .tl-marker::before{display:none}
+.tl-dot{position:relative;z-index:1;width:11px;height:11px;margin-top:2px;border-radius:50%;border:2.5px solid #fff;background:#D9D2C3;box-shadow:0 0 0 1.5px #D9D2C3}
+.timeline-row[data-kind="full"] .tl-dot{background:var(--apple);box-shadow:0 0 0 1.5px var(--apple)}
+.timeline-row[data-kind="incr"] .tl-dot{background:#fff;box-shadow:0 0 0 1.5px #0E8A75}
+.tl-main{min-width:0}
+.tl-main b{display:block;font-size:12.5px;font-weight:650;line-height:1.45;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tl-main span{display:flex;align-items:center;gap:5px;margin-top:2px;font-size:11px;line-height:1.45;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tl-main .sep{color:#C6BFB0}
+.tl-size{font-size:12px;font-weight:650;color:var(--ink-2);font-variant-numeric:tabular-nums;white-space:nowrap;padding-top:1px}
+.tl-size .unit{font-weight:500;font-size:10.5px;color:var(--muted)}
+.tl-pill{margin-top:0}
+.timeline-foot{margin:0 18px 13px;padding-top:10px;border-top:1px dashed var(--line);font-size:10.5px;line-height:1.55;color:var(--faint)}
+.config-card{display:flex;flex-direction:column;min-width:0}
+.config-body{display:flex;flex-direction:column;gap:11px;padding:2px 18px 16px;flex:1}
+.setting-row{display:flex;align-items:flex-start;gap:10px;padding:10px 11px;border-radius:13px;background:var(--surface-2);border:1px solid var(--line-soft)}
+.setting-icon{display:flex;align-items:center;justify-content:center;flex:none;width:30px;height:30px;border-radius:9px;background:var(--apple-soft);color:var(--apple-ink)}
+.setting-icon .icon{width:16px;height:16px}
+.setting-text{min-width:0;flex:1}
+.setting-text b{display:block;font-size:12px;font-weight:650;line-height:1.4;color:var(--ink)}
+.setting-text span{display:block;margin-top:1px;font-size:10.5px;line-height:1.5;color:var(--muted)}
+.setting-row .switch{margin-top:3px}
+.field-label{display:block;margin-bottom:5px;font-size:10.5px;line-height:1.3;color:var(--faint);letter-spacing:.2px}
+.path-box{display:flex;align-items:center;gap:7px;padding:8px 10px;border-radius:11px;border:1px solid var(--line);background:#fff;font-family:var(--mono);font-size:10.5px;line-height:1.5;color:var(--ink-2);min-width:0}
+.path-box .icon{width:14px;height:14px;color:var(--faint);flex:none}
+.path-box span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.capacity-top{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:6px;font-size:10.5px;line-height:1.4;color:var(--muted)}
+.capacity-top b{font-size:11.5px;font-weight:650;color:var(--ink);font-variant-numeric:tabular-nums;white-space:nowrap}
+.bar-track{height:7px;border-radius:99px;background:#EEEAE0;overflow:hidden}
+.bar-fill{height:100%;border-radius:99px;background:linear-gradient(90deg,#F4A58F,#E2684F)}
+.readiness{display:flex;flex-wrap:wrap;align-items:center;gap:8px 20px;margin-top:14px;padding:11px 16px;border-radius:16px;background:rgba(255,255,255,.6);border:1px dashed #DDD5C4}
+.readiness-title{display:inline-flex;align-items:center;gap:7px;font-size:11.5px;font-weight:650;color:var(--ink-2);white-space:nowrap}
+.readiness-title .icon{width:15px;height:15px;color:var(--amber)}
+.readiness-item{display:inline-flex;align-items:center;gap:7px;font-size:11px;color:var(--ink-2);white-space:nowrap}
+.readiness-item .rdot{flex:none;width:6px;height:6px;border-radius:50%;background:var(--amber)}
+.readiness-item .rdot--wait{background:#C2BBAD}
+.readiness-item small{margin-left:2px;font-size:10px;color:var(--faint)}
+.view-disclaimer{display:flex;align-items:flex-start;gap:8px;margin:13px 2px 0;font-size:11px;line-height:1.65;color:var(--muted)}
+.view-disclaimer .icon{width:14px;height:14px;flex:none;margin-top:2px;color:var(--faint)}
+
+/* ============================== Harmony detail ============================== */
+.paths-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:stretch;margin-top:14px}
+.path-card{position:relative;display:flex;flex-direction:column;min-width:0;padding:17px 18px 15px;overflow:hidden}
+.path-card::before{content:"";position:absolute;top:0;left:0;right:0;height:3px;background:linear-gradient(90deg,var(--harmony),rgba(255,255,255,0) 70%)}
+.path-card--assess::before{background:linear-gradient(90deg,var(--apple),rgba(255,255,255,0) 70%)}
+.path-card--recommended{background:linear-gradient(180deg,#FCFDFB 0%,#fff 55%)}
+.path-head{display:flex;align-items:center;gap:12px;min-width:0}
+.path-head .pglyph{width:46px;height:46px;font-size:20px;border-radius:14px}
+.path-heading{flex:1;min-width:0}
+.path-kicker{font-size:9.5px;font-weight:650;letter-spacing:1.5px;line-height:1.3;color:var(--faint)}
+.path-heading h3{margin:2px 0 0;font-size:16px;font-weight:700;line-height:1.35;letter-spacing:-.1px;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.path-desc{margin:11px 0 9px;font-size:12px;line-height:1.75;color:var(--ink-2);min-height:42px;text-wrap:pretty}
+.path-list{list-style:none;margin:0 0 12px;padding:0;display:flex;flex-direction:column;gap:7px}
+.path-list li{display:flex;align-items:flex-start;gap:8px;font-size:11.5px;line-height:1.6;color:var(--ink-2)}
+.path-list li .icon{width:14px;height:14px;flex:none;margin-top:3px;color:var(--harmony)}
+.path-list li.is-open .icon{color:#B07A1E}
+.path-list li.is-open{color:var(--muted)}
+.path-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:auto;padding-top:11px;border-top:1px dashed var(--line)}
+.path-meta{font-size:10.5px;color:var(--muted);white-space:nowrap}
+.matrix-card{margin-top:14px;overflow:hidden}
+.matrix-head{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;padding:14px 18px 6px}
+.matrix-legend{display:flex;flex-wrap:wrap;gap:5px 12px;padding-top:3px;font-size:10.5px;color:var(--muted);white-space:nowrap}
+.matrix-legend span{display:inline-flex;align-items:center;gap:5px}
+.matrix-legend i{width:6px;height:6px;border-radius:50%;background:#0A7A5B}
+.matrix-legend .lg-plan{background:#B5432E}
+.matrix-legend .lg-eval{background:#B07A1E}
+.table-wrap{overflow-x:auto;padding:0 10px 2px}
+.matrix{width:100%;min-width:620px;border-collapse:collapse;font-size:12.5px}
+.matrix th,.matrix td{padding:9px 10px;border-top:1px solid var(--line-soft);text-align:left;vertical-align:middle;white-space:nowrap}
+.matrix thead th{border-top:0;padding-top:6px;padding-bottom:8px;font-size:10.5px;font-weight:600;letter-spacing:.4px;color:var(--faint)}
+.matrix thead th:not(:first-child){text-align:center}
+.matrix tbody th{font-weight:600;color:var(--ink-2);font-size:12.5px}
+.matrix tbody td{text-align:center}
+.matrix tbody tr:hover{background:#FCFAF4}
+.matrix tbody tr:last-child th,.matrix tbody tr:last-child td{border-bottom:1px solid var(--line-soft)}
+.th-plat{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;font-weight:650;letter-spacing:0;color:var(--ink-2)}
+.cell{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;line-height:1.4}
+.cell i{flex:none;width:6px;height:6px;border-radius:50%;background:currentColor;opacity:.85}
+.cell--ok{color:#0A7A5B}.cell--plan{color:#B5432E}.cell--eval{color:#9A650F}.cell--mint{color:#0B6B5C}.cell--muted{color:var(--muted);font-weight:550}
+.matrix-foot{display:flex;align-items:flex-start;gap:8px;margin:2px 12px 0;padding:10px 8px 12px;border-top:1px dashed var(--line);font-size:11px;line-height:1.65;color:var(--muted);text-wrap:pretty}
+.matrix-foot .icon{width:14px;height:14px;flex:none;margin-top:2px;color:var(--teal-700)}
+.matrix-foot b{font-weight:650;color:var(--ink-2)}
+
+/* ============================== Devices view ============================== */
+.devices-view .section-head{margin-top:0}
+.devices-view .filter-count{margin-left:auto}
+.add-strip{display:flex;align-items:center;gap:12px;margin-top:14px;padding:13px 16px;border-radius:16px;background:rgba(255,255,255,.58);border:1px dashed #D6CEBD}
+.add-strip-icon{display:flex;align-items:center;justify-content:center;flex:none;width:38px;height:38px;border-radius:12px;background:#0B3B37;color:#F6F3EA;box-shadow:0 8px 16px -10px rgba(11,59,55,.7)}
+.add-strip-icon .icon{width:18px;height:18px}
+.add-strip-text{min-width:0;flex:1}
+.add-strip-text b{display:block;font-size:12.5px;font-weight:650;line-height:1.4;color:var(--ink)}
+.add-strip-text span{display:block;margin-top:1px;font-size:11px;line-height:1.5;color:var(--muted)}
+.devices-note{margin-top:14px}
+.insight-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:14px}
+.insight{display:flex;align-items:center;gap:11px;min-width:0;padding:12px 13px;border-radius:16px;background:rgba(255,255,255,.62);border:1px solid var(--line-soft)}
+.insight-icon{display:flex;align-items:center;justify-content:center;flex:none;width:34px;height:34px;border-radius:11px;background:var(--sb);color:var(--sc)}
+.insight-icon .icon{width:17px;height:17px}
+.insight-text{min-width:0}
+.insight-text b{display:block;font-size:12px;font-weight:650;line-height:1.4;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.insight-text span{display:block;margin-top:1px;font-size:10.5px;line-height:1.45;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.insight--ok{--sb:#E7F6EE;--sc:#0A7A5B}
+.insight--plan{--sb:#FFF0EA;--sc:#B5432E}
+.insight--eval{--sb:#FFF4E2;--sc:#94600F}
+
+/* ============================== Footer ============================== */
+.proto-footer{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px 16px;padding:13px 2px 2px;font-size:10.5px;line-height:1.6;color:var(--faint)}
+.proto-footer span{display:inline-flex;align-items:center;gap:6px}
+.proto-footer .icon{width:13px;height:13px}
+.proto-ver{letter-spacing:.3px;font-family:var(--mono);font-size:9.5px;color:#A8B2AD}
+
+/* ============================== Dialogs / drawer ============================== */
+dialog{border:0;padding:0;margin:auto;color:var(--ink)}
+dialog::backdrop{background:rgba(5,20,18,.5);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px);animation:backdropIn .2s ease}
+@keyframes backdropIn{from{opacity:0}to{opacity:1}}
+.modal{width:min(560px,calc(100vw - 28px));max-width:calc(100vw - 28px);max-height:calc(100vh - 40px);border-radius:22px;background:#FFFDF8;box-shadow:0 40px 80px -30px rgba(0,0,0,.55);overflow:hidden}
+.modal[open]{display:flex;flex-direction:column;animation:popIn .26s cubic-bezier(.2,.8,.25,1)}
+.modal--narrow{width:min(520px,calc(100vw - 28px))}
+@keyframes popIn{from{opacity:0;transform:translateY(10px) scale(.985)}to{opacity:1;transform:none}}
+.modal-body{padding:22px 22px 20px;overflow-y:auto}
+.modal-head{display:flex;align-items:flex-start;gap:12px;margin-bottom:14px}
+.modal-icon{display:flex;align-items:center;justify-content:center;flex:none;width:40px;height:40px;border-radius:12px;background:linear-gradient(135deg,#0F7C72,#0B4E47);color:#F6F3EA;box-shadow:0 8px 16px -10px rgba(15,118,110,.75)}
+.modal-icon .icon{width:20px;height:20px}
+.modal-icon--warn{background:linear-gradient(135deg,#F69279,#D95A43);box-shadow:0 8px 16px -10px rgba(217,90,67,.7)}
+.modal-heading{flex:1;min-width:0}
+.modal-heading h3{margin:0;font-size:19px;font-weight:700;line-height:1.35;letter-spacing:-.2px;color:var(--ink)}
+.modal-heading p{margin:5px 0 0;font-size:12px;line-height:1.7;color:var(--muted)}
+.modal-close{flex:none;margin:-4px -5px 0 0}
+.modal-section-label{margin:0 0 8px;font-size:10.5px;font-weight:650;letter-spacing:1.1px;color:var(--faint)}
+.connect-list{display:flex;flex-direction:column;gap:8px}
+.connect-option{display:flex;align-items:center;gap:12px;width:100%;padding:11px 12px;border:1px solid var(--line);border-radius:15px;background:#fff;text-align:left;cursor:pointer;transition:transform .18s ease,border-color .18s ease,box-shadow .18s ease}
+.connect-option:hover{transform:translateY(-1px);border-color:#C8D9D3;box-shadow:0 14px 26px -22px rgba(11,31,28,.55)}
+.connect-option .pglyph{width:40px;height:40px;font-size:17px;border-radius:13px}
+.connect-option .opt-text{flex:1;min-width:0}
+.opt-name{display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;font-size:13.5px;font-weight:700;line-height:1.35;color:var(--ink)}
+.opt-desc{display:block;margin-top:2px;font-size:11.5px;line-height:1.55;color:var(--muted)}
+.opt-arrow{flex:none;display:inline-flex;color:var(--faint)}
+.opt-arrow .icon{width:17px;height:17px}
+.modal-note{display:flex;align-items:flex-start;gap:8px;margin-top:14px;padding:10px 12px;border-radius:11px;background:#F8F4EB;border:1px dashed #E7DECA;font-size:11px;line-height:1.65;color:#7C6F5B}
+.modal-note .icon{width:15px;height:15px;flex:none;margin-top:2px}
+.modal-actions{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:8px;margin-top:16px}
+.flow-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:0}
+.flow-item{position:relative;display:flex;gap:12px;padding-bottom:14px}
+.flow-item:last-child{padding-bottom:0}
+.flow-item::before{content:"";position:absolute;left:13px;top:29px;bottom:2px;width:1px;background:linear-gradient(#DDE4DD,#EEEAE0)}
+.flow-item:last-child::before{display:none}
+.flow-no{display:inline-flex;align-items:center;justify-content:center;flex:none;width:27px;height:27px;border-radius:50%;background:#E7F6F1;color:#0B6B5C;font-size:11.5px;font-weight:700;font-variant-numeric:tabular-nums}
+.flow-item.is-warn .flow-no{background:#FFF4E2;color:#94600F}
+.flow-text{min-width:0;padding-top:1px}
+.flow-text b{display:block;font-size:12.5px;font-weight:650;line-height:1.5;color:var(--ink)}
+.flow-text span{display:block;margin-top:1px;font-size:11.5px;line-height:1.65;color:var(--muted)}
+.assess-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.assess-item{display:flex;align-items:flex-start;gap:10px;padding:10px 11px;border-radius:12px;border:1px solid var(--line-soft);background:var(--surface-2)}
+.assess-item .icon{width:16px;height:16px;flex:none;margin-top:2px;color:var(--amber)}
+.assess-item b{display:block;font-size:12px;font-weight:650;line-height:1.45;color:var(--ink-2)}
+.assess-item span{display:block;margin-top:1px;font-size:11px;line-height:1.65;color:var(--muted)}
+.assess-q{display:inline-flex;align-items:center;margin-left:auto;flex:none;height:20px;padding:0 7px;border-radius:6px;background:#FFF4E2;color:#94600F;font-size:9.5px;font-weight:650;white-space:nowrap}
+
+.drawer{position:fixed;inset:0 0 0 auto;margin:0;width:min(420px,100vw);max-width:100vw;height:100vh;max-height:100vh;border-radius:22px 0 0 22px;background:#FFFDF8;box-shadow:-30px 0 60px -30px rgba(0,0,0,.45);overflow:hidden}
+.drawer[open]{display:flex;flex-direction:column;animation:drawerIn .28s cubic-bezier(.2,.8,.25,1)}
+@keyframes drawerIn{from{opacity:.4;transform:translateX(26px)}to{opacity:1;transform:none}}
+.drawer-body{flex:1;overflow-y:auto;padding:22px 22px 18px}
+.drawer .modal-head{margin-bottom:0}
+.drawer-head-main{display:flex;align-items:center;gap:12px;min-width:0;flex:1}
+.drawer-title-wrap{min-width:0}
+.drawer-title-wrap h3{margin:0;font-size:19px;font-weight:700;line-height:1.35;letter-spacing:-.2px;color:var(--ink);overflow-wrap:anywhere}
+.drawer-platform{margin-top:3px;font-size:11.5px;line-height:1.45;color:var(--muted)}
+.drawer-status-row{display:flex;flex-wrap:wrap;gap:7px;margin:14px 0 0}
+.drawer-section-label{margin:16px 0 7px;font-size:10.5px;font-weight:650;letter-spacing:1.1px;color:var(--faint)}
+.drawer-rows{margin:0;border:1px solid var(--line-soft);border-radius:14px;overflow:hidden;background:#fff}
+.drawer-row{display:grid;grid-template-columns:78px minmax(0,1fr);gap:10px;padding:9px 12px;font-size:12px;line-height:1.6}
+.drawer-row+.drawer-row{border-top:1px solid var(--line-soft)}
+.drawer-row dt{color:var(--faint);font-size:11px;margin:0}
+.drawer-row dd{margin:0;color:var(--ink-2);font-weight:550;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.drawer-demo{margin:14px 0 0;padding:11px 12px;border-radius:12px;border:1px dashed #E7DECA;background:#F8F4EB;font-size:11px;line-height:1.7;color:#7C6F5B}
+.drawer-demo b{display:block;margin-bottom:2px;font-weight:650;color:#685C49}
+.drawer-foot{display:flex;align-items:center;gap:8px;padding:13px 22px 17px;border-top:1px solid var(--line-soft);background:#FFFDF8}
+.drawer-foot .btn{flex:1}
+
+/* ============================== Toast ============================== */
+.toast-region{position:fixed;right:22px;bottom:20px;z-index:200;display:flex;flex-direction:column;align-items:flex-end;gap:8px;max-width:min(420px,calc(100vw - 32px));pointer-events:none}
+.toast{display:flex;align-items:flex-start;gap:8px;padding:10px 13px;border-radius:12px;background:#0B211E;color:#F6F3EA;font-size:12px;line-height:1.6;box-shadow:0 16px 32px -16px rgba(0,0,0,.55),inset 0 0 0 1px rgba(255,255,255,.06);animation:toastIn .24s cubic-bezier(.2,.8,.25,1)}
+.toast .icon{width:15px;height:15px;flex:none;margin-top:2px;color:#8DEBD8}
+.toast.is-leaving{opacity:0;transform:translateY(6px);transition:opacity .22s ease,transform .22s ease}
+.toast--ok .icon{color:#6EE7B7}
+.toast--info .icon{color:#A7F3D0}
+@keyframes toastIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+
+/* ============================== Responsive ============================== */
+@media (max-width:1240px){
+  .topbar{padding-left:22px;padding-right:22px}
+  .main{padding-left:22px;padding-right:22px}
+  .search{width:184px}
+  .hero{padding:24px 26px}
+  .hero h2{font-size:31px}
+  .hero-stage{flex-basis:338px;width:338px;transform:scale(.93);transform-origin:100% 50%;margin-left:-12px}
+  .mode-panel,.phase-panel{display:none}
+}
+@media (max-width:1180px){
+  :root{--sidebar-w:222px}
+  .sidebar{padding-left:12px;padding-right:12px}
+  .brand-name{font-size:17px}
+  .topbar{gap:12px;padding-left:20px;padding-right:20px}
+  .main{padding:16px 20px 14px}
+  .nas-pill{display:none}
+  .search{width:172px}
+  .search kbd{display:none}
+  .hero{padding:22px 24px;min-height:206px}
+  .hero h2{font-size:30px}
+  .overview-lower{grid-template-columns:minmax(0,1.5fr) minmax(256px,.8fr)}
+  .storage-body{gap:12px;padding-left:14px;padding-right:14px}
+  .donut{width:94px;height:94px}
+  .legend .val{font-size:11px}
+  .legend li{font-size:11px;gap:6px}
+  .recent-row{grid-template-columns:minmax(0,1fr) 76px 84px;gap:8px}
+  .recent-time{display:none}
+  .mode-panel,.phase-panel{display:none}
+  .banner-copy{max-width:none}
+  .detail-grid{grid-template-columns:minmax(0,1.4fr) minmax(272px,.85fr)}
+  .config-body{padding-left:14px;padding-right:14px}
+  .card-head{padding-left:14px;padding-right:14px}
+  .recent-foot,.timeline-foot{margin-left:14px;margin-right:14px}
+  .storage-foot{margin-left:13px;margin-right:13px}
+  .device-grid{gap:12px}
+  .device-card{padding-left:15px;padding-right:15px}
+  .hero-chip--harmony{left:96px}
+}
+@media (max-width:1120px){
+  .hero-stage{display:none}
+  .hero-copy{max-width:660px}
+  .hero{min-height:0;padding:24px 28px}
+  .hero h2{font-size:32px}
+}
+@media (max-width:980px){
+  .app{display:block}
+  .sidebar{position:static;width:100%;height:auto;max-height:none;padding:12px 16px 10px;gap:0;overflow:visible;border-radius:0}
+  .sidebar::before{display:none}
+  .brand{padding:0 2px 8px}
+  .brand-mark{width:34px;height:34px;border-radius:10px}
+  .brand-name{font-size:16px}
+  .brand-sub{display:none}
+  .sidebar-nav{flex-direction:row;flex-wrap:nowrap;gap:3px;overflow-x:auto;padding:2px 0 4px;scrollbar-width:none}
+  .sidebar-nav::-webkit-scrollbar{display:none}
+  .nav-group{flex-direction:row;flex:none;gap:2px}
+  .nav-label,.nav-badge,.nav-flag{display:none}
+  .nav-item{flex:none;width:auto;height:34px;padding:0 10px;white-space:nowrap;font-size:12px}
+  .nav-item .icon{width:16px;height:16px}
+  .sidebar-foot{display:none}
+  .topbar{padding:10px 16px;min-height:64px;flex-wrap:wrap;gap:8px 12px}
+  .page-heading{flex:1 1 200px}
+  .page-title{font-size:20px}
+  .top-actions{gap:7px}
+  .main{padding:14px 16px 14px}
+  .overview-lower,.detail-grid,.paths-grid{grid-template-columns:1fr}
+  .storage-body{padding:4px 18px 10px}
+  .donut{width:104px;height:104px}
+  .recent-row{grid-template-columns:minmax(0,1fr) 82px 90px 86px}
+  .recent-time{display:block}
+  .device-grid{gap:12px}
+  .steps{grid-template-columns:1fr}
+  .mode-panel,.phase-panel{display:none}
+}
+@media (max-width:860px){
+  .search{display:none}
+  .topbar .btn .btn-label-long{display:none}
+  .device-grid{grid-template-columns:1fr}
+  .device-card{min-height:0}
+  .insight-grid{grid-template-columns:1fr}
+  .recent-row{grid-template-columns:minmax(0,1fr) 78px 88px}
+  .recent-time{display:none}
+  .hero h2{font-size:28px}
+  .hero p{font-size:13px}
+  .page-banner{padding:20px 20px}
+  .page-banner h2{font-size:23px}
+  .add-strip{flex-wrap:wrap}
+}
+@media (max-width:600px){
+  .wide-only{display:none}
+  .topbar{padding:10px 14px}
+  .main{padding:12px 14px 12px}
+  .page-sub{font-size:11.5px}
+  .hero{padding:20px 18px;border-radius:20px}
+  .hero h2{font-size:25px;letter-spacing:-.3px}
+  .hero h2 .hl{display:inline}
+  .hero-eyebrow{font-size:9.5px;letter-spacing:1.2px}
+  .hero-actions .btn{height:36px;font-size:12px;padding:0 12px}
+  .hero::after{left:18px}
+  .section-head{align-items:flex-start;flex-direction:column;gap:8px}
+  .section-head .link-btn{padding-left:2px}
+  .seg{max-width:100%;overflow-x:auto}
+  .seg-btn{padding:0 9px}
+  .card-head{padding:14px 14px 8px}
+  .device-card{padding:15px 14px 13px}
+  .overview-lower{margin-top:12px}
+  .recent-row{grid-template-columns:minmax(0,1fr) auto;row-gap:4px}
+  .recent-size{display:none}
+  .recent-pill{grid-column:2;grid-row:1}
+  .storage-body{gap:14px}
+  .donut{width:96px;height:96px}
+  .page-banner{padding:18px 16px;border-radius:20px}
+  .page-banner h2{font-size:21px}
+  .banner-tags{gap:6px}
+  .btag{font-size:10px;height:23px;padding:0 8px}
+  .stepper-head,.stepper-actions{padding-left:12px;padding-right:12px}
+  .steps{padding:0 12px}
+  .step-detail{margin-left:12px;margin-right:12px}
+  .stepper-actions{flex-wrap:wrap}
+  .stepper-actions .right{width:100%;justify-content:flex-end}
+  .timeline{margin:0;padding-left:4px;padding-right:4px}
+  .timeline-row{grid-template-columns:18px minmax(0,1fr) auto;gap:8px}
+  .tl-pill{display:none}
+  .path-card{padding:15px 14px 13px}
+  .path-desc{min-height:0}
+  .path-foot{flex-wrap:wrap}
+  .matrix-head{flex-direction:column;gap:6px;padding:13px 14px 4px}
+  .readiness{padding:10px 12px}
+  .add-strip{align-items:flex-start}
+  .add-strip .btn{margin-left:50px}
+  .proto-footer{justify-content:flex-start;padding-top:11px}
+  .toast-region{right:12px;left:12px;bottom:12px;max-width:none;align-items:stretch}
+  .drawer{border-radius:18px 0 0 18px}
+  .modal-body{padding:18px 16px 16px}
+  .drawer-body{padding:18px 16px 14px}
+  .drawer-foot{padding:12px 16px 14px}
+}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important;scroll-behavior:auto!important}
+}
+</style>
+</head>
+<body>
+<!-- ============================== Inline SVG sprite ============================== -->
+<svg class="svg-sprite" aria-hidden="true" focusable="false">
+  <defs>
+    <linearGradient id="pp-g-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0B3531"/><stop offset=".52" stop-color="#0F766E"/><stop offset="1" stop-color="#10B981"/>
+    </linearGradient>
+    <linearGradient id="pp-g-cloud" gradientUnits="userSpaceOnUse" x1="0" y1="252" x2="0" y2="756">
+      <stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#E6F6EF"/>
+    </linearGradient>
+    <linearGradient id="pp-g-arrow" gradientUnits="userSpaceOnUse" x1="0" y1="364" x2="0" y2="744">
+      <stop offset="0" stop-color="#FF9A7C"/><stop offset="1" stop-color="#F15D47"/>
+    </linearGradient>
+  </defs>
+  <symbol id="pp-mark" viewBox="0 0 1024 1024">
+    <rect x="44" y="38" width="936" height="930" rx="220" fill="url(#pp-g-bg)"/>
+    <g fill="none" stroke="#F6F3EA" stroke-opacity=".12" stroke-width="9">
+      <circle cx="1010" cy="1010" r="404"/><circle cx="1010" cy="1010" r="520"/>
+    </g>
+    <rect x="56" y="50" width="912" height="906" rx="208" fill="none" stroke="#FFFFFF" stroke-opacity=".14" stroke-width="5"/>
+    <g fill="url(#pp-g-cloud)">
+      <rect x="182" y="524" width="650" height="232" rx="116"/>
+      <circle cx="330" cy="554" r="142"/><circle cx="490" cy="444" r="192"/><circle cx="692" cy="562" r="150"/>
+    </g>
+    <path d="M534.78 423.24 L639.9 539.73 Q660 562 630 562 L582 562 Q566 562 566 578 L566 688 Q566 716 538 716 L486 716 Q458 716 458 688 L458 578 Q458 562 442 562 L394 562 Q364 562 384.1 539.73 L489.22 423.24 Q512 398 534.78 423.24 Z" fill="url(#pp-g-arrow)"/>
+  </symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="4" y="4" width="6.4" height="6.4" rx="1.8"/><rect x="13.6" y="4" width="6.4" height="6.4" rx="1.8"/><rect x="4" y="13.6" width="6.4" height="6.4" rx="1.8"/><rect x="13.6" y="13.6" width="6.4" height="6.4" rx="1.8"/></symbol>
+  <symbol id="i-devices" viewBox="0 0 24 24"><rect x="2.6" y="4.2" width="13.2" height="9.8" rx="2"/><path d="M6.2 18.2h5M8.8 14.2v4"/><rect x="15.8" y="8.2" width="5.6" height="11.4" rx="1.7"/></symbol>
+  <symbol id="i-phone" viewBox="0 0 24 24"><rect x="6.5" y="2.6" width="11" height="18.8" rx="3"/><path d="M10.4 5.6h3.2M11 18.3h2"/></symbol>
+  <symbol id="i-history" viewBox="0 0 24 24"><path d="M3.6 12a8.4 8.4 0 1 0 2.5-6"/><path d="M3.6 4.6v4.1h4.1"/><path d="M12 7.7v4.8l3.1 1.9"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7.4a2 2 0 0 1 2-2h4.1l2 2.2h7.9a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 10.7v5.1M9.6 13.4 12 15.8l2.4-2.4"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 19 5.8v5.7c0 4.4-2.8 7.5-7 9.5-4.2-2-7-5.1-7-9.5V5.8z"/><path d="m9 11.8 2.1 2.1 3.9-4"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.2v5.1l3.2 1.9"/></symbol>
+  <symbol id="i-database" viewBox="0 0 24 24"><ellipse cx="12" cy="5.5" rx="7.5" ry="2.8"/><path d="M4.5 5.5v6c0 1.55 3.36 2.8 7.5 2.8s7.5-1.25 7.5-2.8v-6"/><path d="M4.5 11.5v6c0 1.55 3.36 2.8 7.5 2.8s7.5-1.25 7.5-2.8v-6"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="M10.2 13.8a4.2 4.2 0 0 0 5.94 0l2.3-2.3a4.2 4.2 0 1 0-5.94-5.94l-1.2 1.2"/><path d="M13.8 10.2a4.2 4.2 0 0 0-5.94 0l-2.3 2.3a4.2 4.2 0 1 0 5.94 5.94l1.2-1.2"/></symbol>
+  <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7.2 18.5h9.6a4 4 0 0 0 .9-7.9 6 6 0 0 0-11.55-1.2A4.7 4.7 0 0 0 7.2 18.5z"/></symbol>
+  <symbol id="i-log" viewBox="0 0 24 24"><path d="M6 3.5h9l3.5 3.5v13a1.5 1.5 0 0 1-1.5 1.5H6A1.5 1.5 0 0 1 4.5 20V5A1.5 1.5 0 0 1 6 3.5z"/><path d="M14.5 3.8V8h3.8M8.5 12.5h7M8.5 16h4.5"/></symbol>
+  <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.6"/><path d="M9.6 9.3a2.5 2.5 0 1 1 3.8 2.1c-.9.55-1.4 1.05-1.4 2"/><circle cx="12" cy="16.7" r=".8" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11.5a8 8 0 0 0-14.7-3.6M4 4.5v4h4"/><path d="M4 12.5a8 8 0 0 0 14.7 3.6M20 19.5v-4h-4"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6.2 9.6a5.8 5.8 0 0 1 11.6 0c0 4.7 1.8 5.9 1.8 5.9H4.4s1.8-1.2 1.8-5.9z"/><path d="M10 19a2.2 2.2 0 0 0 4 0"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.8"/><path d="m16 16 4.4 4.4"/></symbol>
+  <symbol id="i-arrow-right" viewBox="0 0 24 24"><path d="M4.5 12h14.5"/><path d="m13.2 6.2 5.8 5.8-5.8 5.8"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19.2 7"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.6"/><path d="M12 11v5.2"/><circle cx="12" cy="7.9" r=".8" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-usb" viewBox="0 0 24 24"><path d="M9 3.5v4.8M15 3.5v4.8"/><path d="M7 8.3h10v2.6a5 5 0 0 1-10 0z"/><path d="M12 15.9v4.6M10.2 18.7h3.6"/></symbol>
+  <symbol id="i-plug" viewBox="0 0 24 24"><path d="M9 3.2v5M15 3.2v5"/><path d="M6.8 8.2h10.4v3.2a5.2 5.2 0 0 1-10.4 0z"/><path d="M12 16.6v4.2"/></symbol>
+  <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M4 9.5a11.4 11.4 0 0 1 16 0"/><path d="M6.8 12.7a7.5 7.5 0 0 1 10.4 0"/><path d="M9.5 15.8a3.6 3.6 0 0 1 5 0"/><circle cx="12" cy="19" r=".9" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="9.5" rx="2.4"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/><circle cx="12" cy="15.3" r="1" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3.5c.55 4.7 2.3 6.45 7 7-4.7.55-6.45 2.3-7 7-.55-4.7-2.3-6.45-7-7 4.7-.55 6.45-2.3 7-7z"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4.2 21 19.5H3z"/><path d="M12 9.6v4.3"/><circle cx="12" cy="16.6" r=".8" fill="currentColor" stroke="none"/></symbol>
+</svg>
+
+<div class="app">
+  <!-- ============================== Sidebar ============================== -->
+  <aside class="sidebar" aria-label="主导航">
+    <a class="brand" href="#overview" aria-label="澎湃备份 · 返回多端概览">
+      <span class="brand-mark"><svg viewBox="0 0 1024 1024" aria-hidden="true"><use href="#pp-mark"/></svg></span>
+      <div>
+        <div class="brand-name">澎湃备份</div>
+        <div class="brand-sub">PENGPAI BACKUP</div>
+      </div>
+    </a>
+    <nav class="sidebar-nav" aria-label="功能导航">
+      <div class="nav-group">
+        <p class="nav-label">工作台</p>
+        <button type="button" class="nav-item is-active" data-nav="overview" aria-current="page"><svg class="icon" aria-hidden="true"><use href="#i-grid"/></svg><span>多端概览</span></button>
+      </div>
+      <div class="nav-group">
+        <p class="nav-label">设备与备份</p>
+        <button type="button" class="nav-item" data-nav="devices"><svg class="icon" aria-hidden="true"><use href="#i-devices"/></svg><span>全部设备</span><span class="nav-badge">3</span></button>
+        <button type="button" class="nav-item" data-stub="小米备份"><svg class="icon" aria-hidden="true"><use href="#i-phone"/></svg><span>小米备份</span><span class="nav-flag nav-flag--ok">已支持</span></button>
+        <button type="button" class="nav-item" data-nav="apple"><svg class="icon" aria-hidden="true"><use href="#i-phone"/></svg><span>Apple 备份</span><span class="nav-flag nav-flag--plan">规划</span></button>
+        <button type="button" class="nav-item" data-nav="harmony"><svg class="icon" aria-hidden="true"><use href="#i-phone"/></svg><span>鸿蒙接入</span><span class="nav-flag nav-flag--eval">评估</span></button>
+        <button type="button" class="nav-item" data-stub="备份记录"><svg class="icon" aria-hidden="true"><use href="#i-history"/></svg><span>备份记录</span></button>
+        <button type="button" class="nav-item" data-stub="文件与恢复"><svg class="icon" aria-hidden="true"><use href="#i-folder"/></svg><span>文件与恢复</span></button>
+      </div>
+      <div class="nav-group">
+        <p class="nav-label">策略与自动化</p>
+        <button type="button" class="nav-item" data-stub="保留策略"><svg class="icon" aria-hidden="true"><use href="#i-shield"/></svg><span>保留策略</span></button>
+        <button type="button" class="nav-item" data-stub="定时任务"><svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg><span>定时任务</span></button>
+      </div>
+      <div class="nav-group">
+        <p class="nav-label">连接与集成</p>
+        <button type="button" class="nav-item" data-stub="存储位置"><svg class="icon" aria-hidden="true"><use href="#i-database"/></svg><span>存储位置</span></button>
+        <button type="button" class="nav-item" data-stub="协议与连接"><svg class="icon" aria-hidden="true"><use href="#i-link"/></svg><span>协议与连接</span></button>
+        <button type="button" class="nav-item" data-stub="云与设置"><svg class="icon" aria-hidden="true"><use href="#i-cloud"/></svg><span>云与设置</span></button>
+      </div>
+    </nav>
+    <div class="sidebar-foot">
+      <div class="sidebar-utils">
+        <button type="button" class="util-link" data-stub="运行日志"><svg class="icon" aria-hidden="true"><use href="#i-log"/></svg><span>运行日志</span></button>
+        <button type="button" class="util-link" data-stub="帮助与反馈"><svg class="icon" aria-hidden="true"><use href="#i-help"/></svg><span>帮助与反馈</span></button>
+      </div>
+      <div class="nas-status" title="演示状态"><span class="dot-live"></span><span><b>本地服务在线</b></span><code>v1.45</code></div>
+    </div>
+  </aside>
+
+  <!-- ============================== Main column ============================== -->
+  <div class="main-wrap">
+    <header class="topbar">
+      <div class="page-heading">
+        <h1 class="page-title" id="pageTitle">多端概览</h1>
+        <p class="page-sub" id="pageSub">三台设备、一个本地备份空间，状态一目了然。</p>
+      </div>
+      <div class="top-actions">
+        <div class="search" role="search">
+          <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
+          <input id="searchInput" type="search" placeholder="搜索设备或平台" aria-label="搜索设备或平台" autocomplete="off" spellcheck="false">
+          <kbd aria-hidden="true">/</kbd>
+          <button type="button" class="search-clear" id="searchClear" aria-label="清除搜索" hidden><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+        </div>
+        <div class="nas-pill" title="演示状态"><span class="dot-live"></span><span><b>书房 NAS</b></span><span class="nas-state">在线</span></div>
+        <button type="button" class="icon-btn" id="refreshBtn" aria-label="刷新演示数据" title="刷新"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg></button>
+        <button type="button" class="icon-btn" id="bellBtn" aria-label="通知" title="通知"><svg class="icon" aria-hidden="true"><use href="#i-bell"/></svg></button>
+        <button type="button" class="btn btn-primary" data-open-connect><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>接入新设备</span></button>
+      </div>
+    </header>
+
+    <main class="main" id="main">
+
+      <!-- ============================== View: Overview ============================== -->
+      <section class="view is-active" data-view="overview" aria-label="多端概览">
+        <section class="hero" aria-labelledby="heroTitle">
+          <div class="hero-copy">
+            <div class="hero-eyebrow">PENGPAI BACKUP · 多端备份中心</div>
+            <h2 id="heroTitle">一台 NAS，守护<span class="hl">每一台手机</span>。</h2>
+            <p>以小米为起点，把照片、文件与设备备份收进同一个本地空间；<br class="wide-only">Apple 与鸿蒙，沿着清晰的路径逐步接入。</p>
+            <div class="hero-actions">
+              <button type="button" class="btn btn-cream" data-open-connect><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>接入新设备</button>
+              <button type="button" class="btn btn-ghost" data-nav="harmony">查看接入路线<svg class="icon" aria-hidden="true"><use href="#i-arrow-right"/></svg></button>
+            </div>
+          </div>
+          <div class="hero-stage" aria-hidden="true">
+            <svg class="stage-rings" viewBox="0 0 372 190" fill="none">
+              <circle cx="186" cy="95" r="54" stroke="rgba(246,243,234,.12)"/>
+              <circle cx="186" cy="95" r="84" stroke="rgba(246,243,234,.17)" stroke-dasharray="3 7"/>
+              <circle cx="186" cy="95" r="110" stroke="rgba(246,243,234,.075)"/>
+              <path d="M186 95 84 44" stroke="rgba(246,243,234,.2)" stroke-dasharray="2 5"/>
+              <path d="M186 95 308 30" stroke="rgba(246,243,234,.2)" stroke-dasharray="2 5"/>
+              <path d="M186 95 182 168" stroke="rgba(246,243,234,.2)" stroke-dasharray="2 5"/>
+              <circle cx="352" cy="62" r="3" fill="#F9735B"/>
+              <circle cx="34" cy="150" r="2.5" fill="#34D399"/>
+              <circle cx="296" cy="174" r="2.5" fill="rgba(246,243,234,.45)"/>
+              <circle cx="62" cy="8" r="1.8" fill="rgba(246,243,234,.4)"/>
+            </svg>
+            <div class="hero-hub"><svg viewBox="0 0 1024 1024"><use href="#pp-mark"/></svg></div>
+            <div class="hero-chip hero-chip--apple"><span class="pglyph pglyph--apple">A</span><div><b>iPhone 16 Pro</b><span>Apple · 待接入</span></div></div>
+            <div class="hero-chip hero-chip--xiaomi"><span class="pglyph pglyph--xiaomi">米</span><div><b>Xiaomi 15 Ultra</b><span>已支持 · 在线</span></div></div>
+            <div class="hero-chip hero-chip--harmony"><span class="pglyph pglyph--harmony">鸿</span><div><b>Mate 70</b><span>鸿蒙 · 评估中</span></div></div>
+          </div>
+        </section>
+
+        <div class="section-head">
+          <div class="filter-row">
+            <span class="filter-label" id="overviewFilterLabel">我的设备 <span class="filter-total">3 台</span></span>
+            <div class="seg" role="group" aria-labelledby="overviewFilterLabel">
+              <button type="button" class="seg-btn" data-filter="all" aria-pressed="true">全部<span class="n">3</span></button>
+              <button type="button" class="seg-btn" data-filter="apple" aria-pressed="false"><span class="seg-dot seg-dot--apple"></span>Apple<span class="n">1</span></button>
+              <button type="button" class="seg-btn" data-filter="xiaomi" aria-pressed="false"><span class="seg-dot seg-dot--xiaomi"></span>小米<span class="n">1</span></button>
+              <button type="button" class="seg-btn" data-filter="harmony" aria-pressed="false"><span class="seg-dot seg-dot--harmony"></span>鸿蒙<span class="n">1</span></button>
+            </div>
+          </div>
+          <button type="button" class="link-btn" data-nav="devices">管理全部设备<svg class="icon" aria-hidden="true"><use href="#i-arrow-right"/></svg></button>
+        </div>
+        <div class="device-grid" id="overviewDevices"></div>
+        <div class="empty-state" data-device-empty hidden>
+          <span class="empty-icon"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg></span>
+          <b id="emptyTitle1">没有找到匹配的设备</b>
+          <p>换个关键词，或清除筛选后再看看。</p>
+          <button type="button" class="btn btn-outline btn--sm" data-clear-filters>清除筛选</button>
+        </div>
+
+        <div class="overview-lower">
+          <section class="card recent-card" aria-labelledby="recentTitle">
+            <div class="card-head">
+              <h3 class="card-title" id="recentTitle">最近备份 <span class="demo-tag">演示数据</span></h3>
+              <button type="button" class="link-btn" data-stub="备份记录">全部记录<svg class="icon" aria-hidden="true"><use href="#i-arrow-right"/></svg></button>
+            </div>
+            <ul class="recent-list" id="recentList">
+              <li class="recent-row" data-platform="apple" data-recent-row data-search="apple 苹果 iphone 16 pro 首次完整备份 usb-c">
+                <div class="recent-main"><span class="pglyph pglyph--apple pglyph--sm" aria-hidden="true">A</span><div class="recent-text"><div class="recent-name">iPhone 16 Pro <span class="tag-demo">演示</span></div><div class="recent-sub">首次完整备份<span class="sep">·</span>USB-C</div></div></div>
+                <span class="recent-size">186.4 GB</span><span class="recent-time">12-23 02:10</span><span class="pill pill--coral recent-pill">规划预览</span>
+              </li>
+              <li class="recent-row" data-platform="xiaomi" data-recent-row data-search="xiaomi 小米 15 ultra 增量备份 wifi wi-fi">
+                <div class="recent-main"><span class="pglyph pglyph--xiaomi pglyph--sm" aria-hidden="true">米</span><div class="recent-text"><div class="recent-name">Xiaomi 15 Ultra</div><div class="recent-sub">增量备份<span class="sep">·</span>Wi‑Fi</div></div></div>
+                <span class="recent-size">2.6 GB</span><span class="recent-time">12-24 02:10</span><span class="pill pill--ok recent-pill">已完成</span>
+              </li>
+              <li class="recent-row" data-platform="xiaomi" data-recent-row data-search="xiaomi 小米 15 ultra 完整备份 wifi wi-fi">
+                <div class="recent-main"><span class="pglyph pglyph--xiaomi pglyph--sm" aria-hidden="true">米</span><div class="recent-text"><div class="recent-name">Xiaomi 15 Ultra</div><div class="recent-sub">完整备份<span class="sep">·</span>Wi‑Fi</div></div></div>
+                <span class="recent-size">244.2 GB</span><span class="recent-time">12-22 02:00</span><span class="pill pill--ok recent-pill">已完成</span>
+              </li>
+              <li class="recent-row" data-platform="harmony" data-recent-row data-search="harmony harmonyos 鸿蒙 华为 mate 70 照片导入 mtp">
+                <div class="recent-main"><span class="pglyph pglyph--harmony pglyph--sm" aria-hidden="true">鸿</span><div class="recent-text"><div class="recent-name">Mate 70 <span class="tag-demo">演示</span></div><div class="recent-sub">照片导入<span class="sep">·</span>MTP</div></div></div>
+                <span class="recent-size">18.6 GB</span><span class="recent-time">12-23 01:30</span><span class="pill pill--amber recent-pill">需评估</span>
+              </li>
+            </ul>
+            <div class="recent-empty" id="recentEmpty" hidden>当前筛选下没有备份记录。</div>
+            <p class="recent-foot">「规划预览」与标记「演示」的记录仅用于展示未来信息结构，并非真实备份结果。</p>
+          </section>
+
+          <section class="card storage-card" aria-labelledby="storageTitle">
+            <div class="card-head"><h3 class="card-title" id="storageTitle">NAS 存储</h3><span class="demo-tag">演示</span></div>
+            <div class="storage-body">
+              <div class="donut" role="img" aria-label="演示：NAS 总容量 4 TB，已使用 38%">
+                <svg viewBox="0 0 112 112" aria-hidden="true">
+                  <circle cx="56" cy="56" r="42" fill="none" stroke="#EFEBE1" stroke-width="11"/>
+                  <circle cx="56" cy="56" r="42" fill="none" stroke="#D9D2C3" stroke-width="11" stroke-dasharray="84.4 263.9"/>
+                  <circle cx="56" cy="56" r="42" fill="none" stroke="#E3A13E" stroke-width="11" stroke-dasharray="15.8 263.9" stroke-dashoffset="-84.4"/>
+                </svg>
+                <div class="donut-center"><b>38%</b><span>已使用</span></div>
+              </div>
+              <ul class="legend">
+                <li><i style="--c:#E3A13E"></i>小米备份<span class="val">246.8 GB</span></li>
+                <li><i style="--c:#D9D2C3"></i>其他数据<span class="val">1.27 TB</span></li>
+                <li><i class="is-track"></i>可用空间<span class="val">2.48 TB</span></li>
+              </ul>
+            </div>
+            <div class="storage-foot">
+              <svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg>
+              <div class="storage-foot-text"><b>自动备份</b><span>小米 15 Ultra · 每日 02:10（演示）</span></div>
+              <button type="button" class="switch" role="switch" aria-checked="true" aria-label="小米自动备份（演示）" data-switch-label="小米自动备份"></button>
+            </div>
+          </section>
+        </div>
+      </section>
+
+      <!-- ============================== View: All devices ============================== -->
+      <section class="view devices-view" data-view="devices" aria-label="全部设备">
+        <div class="section-head">
+          <div class="filter-row">
+            <span class="filter-label" id="devicesFilterLabel">按平台筛选</span>
+            <div class="seg" role="group" aria-labelledby="devicesFilterLabel">
+              <button type="button" class="seg-btn" data-filter="all" aria-pressed="true">全部<span class="n">3</span></button>
+              <button type="button" class="seg-btn" data-filter="apple" aria-pressed="false"><span class="seg-dot seg-dot--apple"></span>Apple<span class="n">1</span></button>
+              <button type="button" class="seg-btn" data-filter="xiaomi" aria-pressed="false"><span class="seg-dot seg-dot--xiaomi"></span>小米<span class="n">1</span></button>
+              <button type="button" class="seg-btn" data-filter="harmony" aria-pressed="false"><span class="seg-dot seg-dot--harmony"></span>鸿蒙<span class="n">1</span></button>
+            </div>
+          </div>
+          <span class="filter-count" data-device-count>显示 3 / 3 台</span>
+        </div>
+        <div class="device-grid" id="devicesList"></div>
+        <div class="empty-state" data-device-empty hidden>
+          <span class="empty-icon"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg></span>
+          <b>没有找到匹配的设备</b>
+          <p>换个关键词，或清除筛选后再看看。</p>
+          <button type="button" class="btn btn-outline btn--sm" data-clear-filters>清除筛选</button>
+        </div>
+        <div class="add-strip">
+          <span class="add-strip-icon"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></span>
+          <div class="add-strip-text"><b>接入另一台设备</b><span>Apple 与鸿蒙的接入路径已在规划中，可以先查看步骤与能力边界。</span></div>
+          <button type="button" class="btn btn-outline btn--sm" data-open-connect>选择平台</button>
+        </div>
+        <div class="insight-grid">
+          <div class="insight insight--ok"><span class="insight-icon"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg></span><div class="insight-text"><b>小米 · 已支持</b><span>沿用现有备份与恢复能力</span></div></div>
+          <div class="insight insight--plan"><span class="insight-icon"><svg class="icon" aria-hidden="true"><use href="#i-usb"/></svg></span><div class="insight-text"><b>Apple · 规划接入</b><span>USB 首次完整 → Wi‑Fi 增量</span></div></div>
+          <div class="insight insight--eval"><span class="insight-icon"><svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg></span><div class="insight-text"><b>鸿蒙 · 分阶段评估</b><span>文件导入先行，全量备份待验证</span></div></div>
+        </div>
+        <p class="view-disclaimer"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg><span>本页所有设备状态、容量与备份记录均为演示数据；界面原型不会连接真实设备，也不代表对应能力已经上线。</span></p>
+      </section>
+
+      <!-- ============================== View: Apple ============================== -->
+      <section class="view" data-view="apple" aria-label="Apple 备份（规划接入）">
+        <div class="page-banner page-banner--apple">
+          <div class="banner-copy">
+            <div class="banner-eyebrow">APPLE IPHONE · 规划接入</div>
+            <h2>把 iPhone 的备份，带进同一个 NAS。</h2>
+            <p>目标路径是「USB 首次完整 + Wi‑Fi 增量」，需要配套的本地备份组件与设备支持；<br class="wide-only">当前尚未实现，本页用于预览接入体验。</p>
+            <div class="banner-tags">
+              <span class="btag btag--warn"><i></i>组件未连接</span>
+              <span class="btag"><i></i>原型 · 规划中</span>
+              <span class="btag btag--plain"><i></i>演示数据</span>
+            </div>
+          </div>
+          <div class="mode-panel" aria-hidden="true">
+            <div class="mode-step"><span class="mode-icon"><svg class="icon"><use href="#i-usb"/></svg></span><div><b>USB 首次完整</b><span>全量建立基线 · 需线缆</span></div></div>
+            <span class="mode-arrow"><svg class="icon"><use href="#i-arrow-right"/></svg></span>
+            <div class="mode-step mode-step--wifi"><span class="mode-icon"><svg class="icon"><use href="#i-wifi"/></svg></span><div><b>Wi‑Fi 增量</b><span>同网自动 · 只传变化</span></div></div>
+          </div>
+        </div>
+
+        <section class="card stepper-card" aria-labelledby="stepperTitle">
+          <div class="stepper-head">
+            <h3 class="card-title" id="stepperTitle">接入三步走 <span class="demo-tag">原型演示</span></h3>
+            <span class="stepper-progress">步骤 <b id="appleProgress">1 / 3</b> · 点击步骤也可预览</span>
+          </div>
+          <div class="steps" role="group" aria-label="Apple 备份接入步骤">
+            <button type="button" class="step" data-step="0" data-state="current" aria-current="step"><span class="step-num">1</span><span class="step-text"><span class="step-title">信任此电脑</span><span class="step-hint">USB 连接并在手机上授权</span></span></button>
+            <button type="button" class="step" data-step="1" data-state="todo"><span class="step-num">2</span><span class="step-text"><span class="step-title">选择存储位置</span><span class="step-hint">NAS 目录与保留策略</span></span></button>
+            <button type="button" class="step" data-step="2" data-state="todo"><span class="step-num">3</span><span class="step-text"><span class="step-title">开始首次备份</span><span class="step-hint">USB 完整备份 · 待接入</span></span></button>
+          </div>
+          <div class="step-detail"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg><span id="stepDetail">使用数据线将 iPhone 连接到运行澎湃备份的电脑，在手机上点按「信任」，并保持设备解锁。</span></div>
+          <div class="stepper-actions">
+            <div class="left">
+              <button type="button" class="btn-text" id="applePrev" disabled>← 上一步</button>
+              <button type="button" class="btn-text" id="appleReset" hidden>重置演示</button>
+            </div>
+            <div class="right"><button type="button" class="btn btn-primary btn--sm" id="appleNext">下一步 · 选择存储位置<svg class="icon" aria-hidden="true"><use href="#i-arrow-right"/></svg></button></div>
+          </div>
+        </section>
+
+        <div class="detail-grid">
+          <section class="card timeline-card" aria-labelledby="appleTimelineTitle">
+            <div class="card-head">
+              <h3 class="card-title" id="appleTimelineTitle">备份记录 <span class="demo-tag">演示 · 未来预览</span></h3>
+              <button type="button" class="link-btn" data-stub="Apple 备份记录">全部记录<svg class="icon" aria-hidden="true"><use href="#i-arrow-right"/></svg></button>
+            </div>
+            <ol class="timeline">
+              <li class="timeline-row" data-kind="full">
+                <span class="tl-marker"><span class="tl-dot"></span></span>
+                <div class="tl-main"><b>首次完整备份</b><span>第 1 天<span class="sep">·</span>02:10<span class="sep">·</span>USB-C</span></div>
+                <span class="tl-size">186.4 <span class="unit">GB</span></span>
+                <span class="pill pill--coral tl-pill">规划预览</span>
+              </li>
+              <li class="timeline-row" data-kind="incr">
+                <span class="tl-marker"><span class="tl-dot"></span></span>
+                <div class="tl-main"><b>增量备份</b><span>第 2 天<span class="sep">·</span>02:10<span class="sep">·</span>Wi‑Fi</span></div>
+                <span class="tl-size">2.3 <span class="unit">GB</span></span>
+                <span class="pill pill--coral tl-pill">规划预览</span>
+              </li>
+              <li class="timeline-row" data-kind="incr">
+                <span class="tl-marker"><span class="tl-dot"></span></span>
+                <div class="tl-main"><b>增量备份</b><span>第 3 天<span class="sep">·</span>02:10<span class="sep">·</span>Wi‑Fi</span></div>
+                <span class="tl-size">1.1 <span class="unit">GB</span></span>
+                <span class="pill pill--coral tl-pill">规划预览</span>
+              </li>
+            </ol>
+            <p class="timeline-foot">接入后，完整备份与增量备份会按时间排列在这里；点击可查看文件明细、校验状态与恢复入口。</p>
+          </section>
+
+          <section class="card config-card" aria-labelledby="appleConfigTitle">
+            <div class="card-head"><h3 class="card-title" id="appleConfigTitle">加密与存储</h3><span class="demo-tag">演示</span></div>
+            <div class="config-body">
+              <div class="setting-row">
+                <span class="setting-icon"><svg class="icon" aria-hidden="true"><use href="#i-lock"/></svg></span>
+                <div class="setting-text"><b>加密本地备份</b><span>保护健康数据与账户信息；开启后需要密码才能恢复。</span></div>
+                <button type="button" class="switch" role="switch" aria-checked="true" aria-label="加密本地备份（演示）" data-switch-label="加密本地备份"></button>
+              </div>
+              <div>
+                <span class="field-label">目标存储位置</span>
+                <div class="path-box"><svg class="icon" aria-hidden="true"><use href="#i-database"/></svg><span>书房 NAS › backups › apple › iphone-16-pro</span></div>
+              </div>
+              <div>
+                <div class="capacity-top"><span>首次完整备份 · 预计占用（演示）</span><b>186.4 GB / 512 GB</b></div>
+                <div class="bar-track" role="img" aria-label="预计占用 36%"><div class="bar-fill" style="width:36%"></div></div>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <div class="readiness" aria-label="接入前需补齐的能力">
+          <span class="readiness-title"><svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg>接入前需补齐</span>
+          <span class="readiness-item"><i class="rdot"></i>本地 USB 备份组件<small>待部署</small></span>
+          <span class="readiness-item"><i class="rdot"></i>加密备份格式<small>待设计</small></span>
+          <span class="readiness-item"><i class="rdot"></i>增量索引<small>待设计</small></span>
+          <span class="readiness-item"><i class="rdot rdot--wait"></i>恢复闭环验证<small>待验证</small></span>
+        </div>
+        <p class="view-disclaimer"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg><span>Apple 备份目前为规划能力，尚未接入。本页的时间线、容量与开关均为未来体验预览，不会执行真实备份。</span></p>
+      </section>
+
+      <!-- ============================== View: HarmonyOS ============================== -->
+      <section class="view" data-view="harmony" aria-label="鸿蒙接入评估">
+        <div class="page-banner page-banner--harmony">
+          <div class="banner-copy">
+            <div class="banner-eyebrow">HARMONYOS · 接入评估</div>
+            <h2>先接住照片与文件，再评估系统全量备份。</h2>
+            <p>鸿蒙的备份能力取决于 HDC 与系统授权的边界。<br class="wide-only">先用低风险的文件导入交付确定价值，再决定是否投入系统级备份。</p>
+            <div class="banner-tags">
+              <span class="btag"><i></i>可行性评估</span>
+              <span class="btag btag--plain"><i></i>分阶段接入</span>
+              <span class="btag btag--warn"><i></i>能力待验证</span>
+            </div>
+          </div>
+          <div class="phase-panel" aria-hidden="true">
+            <div class="phase-step"><span class="phase-no">01</span><div class="phase-text"><b>照片与文件导入</b><span>用户可见数据 · 建议先做</span></div><span class="phase-state">先行</span></div>
+            <div class="phase-link"></div>
+            <div class="phase-step phase-step--second"><span class="phase-no">02</span><div class="phase-text"><b>系统全量备份</b><span>HDC 深度能力 + 系统授权</span></div><span class="phase-state phase-state--warn">需验证</span></div>
+          </div>
+        </div>
+
+        <div class="paths-grid">
+          <article class="card path-card path-card--recommended">
+            <div class="path-head">
+              <span class="pglyph pglyph--harmony" aria-hidden="true">鸿</span>
+              <div class="path-heading"><div class="path-kicker">路径 A</div><h3>照片与文件导入</h3></div>
+              <span class="pill pill--ok">建议先做</span>
+            </div>
+            <p class="path-desc">通过 MTP / HDC 读取用户可见目录，将照片、视频与文档导入 NAS；不依赖系统级备份能力。</p>
+            <ul class="path-list">
+              <li><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span>范围：DCIM、Pictures、Download 与用户选定文件夹</span></li>
+              <li><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span>价值：换机、扩容或清理空间前，先把照片安全落盘</span></li>
+              <li class="is-open"><svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg><span>待验证：HDC / MTP 在本机与目标系统版本上的可用性</span></li>
+            </ul>
+            <div class="path-foot">
+              <button type="button" class="btn btn-primary btn--sm" data-dialog="flowDialog">查看导入流程</button>
+              <span class="path-meta">规划中 · 低风险</span>
+            </div>
+          </article>
+
+          <article class="card path-card path-card--assess">
+            <div class="path-head">
+              <span class="pglyph pglyph--harmony" aria-hidden="true">鸿</span>
+              <div class="path-heading"><div class="path-kicker">路径 B</div><h3>系统全量备份</h3></div>
+              <span class="pill pill--amber">需评估</span>
+            </div>
+            <p class="path-desc">尝试通过 HDC 深度能力与系统授权获取应用数据、系统设置等完整内容；技术可行性与授权边界尚未确认。</p>
+            <ul class="path-list">
+              <li class="is-open"><svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg><span>待验证：应用数据是否可读取，备份范围是否可预期</span></li>
+              <li class="is-open"><svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg><span>待评估：是否支持增量，耗时与电量开销是否可接受</span></li>
+              <li class="is-open"><svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg><span>待验证：恢复链路能否在真实设备上完整闭环</span></li>
+            </ul>
+            <div class="path-foot">
+              <button type="button" class="btn btn-outline btn--sm" data-dialog="assessDialog">查看可行性评估</button>
+              <span class="path-meta">评估中 · 中高不确定性</span>
+            </div>
+          </article>
+        </div>
+
+        <section class="card matrix-card" aria-labelledby="matrixTitle">
+          <div class="matrix-head">
+            <div>
+              <h3 class="card-title" id="matrixTitle">三平台能力对照</h3>
+              <p class="card-sub">同一套备份工作台，不同的能力成熟度。</p>
+            </div>
+            <div class="matrix-legend" aria-label="状态图例">
+              <span><i></i>已支持</span><span><i class="lg-plan"></i>规划中</span><span><i class="lg-eval"></i>需评估</span>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="matrix">
+              <caption class="sr-only">小米、Apple 与鸿蒙的平台能力对照（概念性梳理）</caption>
+              <thead>
+                <tr>
+                  <th scope="col">能力 / 阶段</th>
+                  <th scope="col"><span class="th-plat"><span class="pglyph pglyph--xiaomi pglyph--xs" aria-hidden="true">米</span>小米</span></th>
+                  <th scope="col"><span class="th-plat"><span class="pglyph pglyph--apple pglyph--xs" aria-hidden="true">A</span>Apple</span></th>
+                  <th scope="col"><span class="th-plat"><span class="pglyph pglyph--harmony pglyph--xs" aria-hidden="true">鸿</span>鸿蒙</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr><th scope="row">设备备份接入</th><td><span class="cell cell--ok"><i></i>已支持</span></td><td><span class="cell cell--plan"><i></i>规划中</span></td><td><span class="cell cell--eval"><i></i>需评估</span></td></tr>
+                <tr><th scope="row">照片与文件导入</th><td><span class="cell cell--ok"><i></i>已支持</span></td><td><span class="cell cell--plan"><i></i>规划中</span></td><td><span class="cell cell--mint"><i></i>建议先行</span></td></tr>
+                <tr><th scope="row">系统全量备份</th><td><span class="cell cell--ok"><i></i>已支持</span></td><td><span class="cell cell--plan"><i></i>规划中</span></td><td><span class="cell cell--eval"><i></i>需评估</span></td></tr>
+                <tr><th scope="row">恢复与导出</th><td><span class="cell cell--ok"><i></i>已支持</span></td><td><span class="cell cell--plan"><i></i>规划中</span></td><td><span class="cell cell--eval"><i></i>需评估</span></td></tr>
+                <tr><th scope="row">当前阶段</th><td><span class="cell cell--ok"><i></i>已支持</span></td><td><span class="cell cell--plan"><i></i>规划接入</span></td><td><span class="cell cell--muted"><i></i>可行性评估</span></td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="matrix-foot"><svg class="icon" aria-hidden="true"><use href="#i-spark"/></svg><span><b>建议推进顺序</b>　小米已支持 → 巩固统一入口；Apple 先补齐本地组件与加密格式；鸿蒙先做文件导入，系统全量备份待关键问题有结论后再定。对照为原型中的概念性梳理，实际边界以工程验证结论为准。</span></p>
+        </section>
+        <p class="view-disclaimer"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg><span>鸿蒙接入目前处于可行性评估阶段，尚未实现。本页展示的是建议路径与需要验证的问题，不构成能力承诺。</span></p>
+      </section>
+
+      <footer class="proto-footer">
+        <span><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg>演示数据 · 不连接真实设备 · 界面设计原型，不代表已上线功能</span>
+        <span class="proto-ver">澎湃备份 · 多端备份工作台 · UI Concept v0.1</span>
+      </footer>
+    </main>
+  </div>
+</div>
+
+<!-- ============================== Connect dialog ============================== -->
+<dialog class="modal" id="connectDialog" aria-labelledby="connectTitle">
+  <div class="modal-body">
+    <div class="modal-head">
+      <span class="modal-icon" aria-hidden="true"><svg class="icon"><use href="#i-plug"/></svg></span>
+      <div class="modal-heading">
+        <h3 id="connectTitle">接入新设备</h3>
+        <p>选择要接入的平台。不同平台的能力与成熟度不同，这里会如实标注。</p>
+      </div>
+      <button type="button" class="icon-btn icon-btn--plain modal-close" data-close-dialog aria-label="关闭"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+    </div>
+    <p class="modal-section-label">选择平台</p>
+    <div class="connect-list">
+      <button type="button" class="connect-option" data-connect="apple">
+        <span class="pglyph pglyph--apple" aria-hidden="true">A</span>
+        <span class="opt-text">
+          <span class="opt-name">Apple iPhone <span class="pill pill--coral">规划中</span></span>
+          <span class="opt-desc">USB 首次完整备份 + Wi‑Fi 增量 · 查看接入步骤</span>
+        </span>
+        <span class="opt-arrow" aria-hidden="true"><svg class="icon"><use href="#i-arrow-right"/></svg></span>
+      </button>
+      <button type="button" class="connect-option" data-connect="xiaomi">
+        <span class="pglyph pglyph--xiaomi" aria-hidden="true">米</span>
+        <span class="opt-text">
+          <span class="opt-name">小米手机 <span class="pill pill--ok">已支持</span></span>
+          <span class="opt-desc">沿用现有小米备份能力 · 前往全部设备查看</span>
+        </span>
+        <span class="opt-arrow" aria-hidden="true"><svg class="icon"><use href="#i-arrow-right"/></svg></span>
+      </button>
+      <button type="button" class="connect-option" data-connect="harmony">
+        <span class="pglyph pglyph--harmony" aria-hidden="true">鸿</span>
+        <span class="opt-text">
+          <span class="opt-name">华为 HarmonyOS 设备 <span class="pill pill--amber">评估中</span></span>
+          <span class="opt-desc">建议先接入照片与文件导入 · 查看评估路径</span>
+        </span>
+        <span class="opt-arrow" aria-hidden="true"><svg class="icon"><use href="#i-arrow-right"/></svg></span>
+      </button>
+    </div>
+    <div class="modal-note"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg><span>原型演示：不会访问本机、USB 或网络，也不会发起任何真实备份。</span></div>
+  </div>
+</dialog>
+
+<!-- ============================== Device drawer (filled by JS) ============================== -->
+<dialog class="drawer" id="deviceDialog" aria-label="设备详情">
+  <div class="drawer-body" id="drawerBody"></div>
+  <div class="drawer-foot" id="drawerFoot"></div>
+</dialog>
+
+<!-- ============================== Harmony flow dialog ============================== -->
+<dialog class="modal modal--narrow" id="flowDialog" aria-labelledby="flowTitle">
+  <div class="modal-body">
+    <div class="modal-head">
+      <span class="modal-icon" aria-hidden="true"><svg class="icon"><use href="#i-folder"/></svg></span>
+      <div class="modal-heading">
+        <h3 id="flowTitle">鸿蒙文件导入流程</h3>
+        <p>路径 A · 原型预览。以下步骤用于说明未来体验，当前尚未实现。</p>
+      </div>
+      <button type="button" class="icon-btn icon-btn--plain modal-close" data-close-dialog aria-label="关闭"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+    </div>
+    <ol class="flow-list">
+      <li class="flow-item is-warn"><span class="flow-no">1</span><div class="flow-text"><b>连接与授权</b><span>使用 USB 数据线连接手机，选择文件传输模式，并在设备上确认 MTP / HDC 授权（待验证）。</span></div></li>
+      <li class="flow-item"><span class="flow-no">2</span><div class="flow-text"><b>选择导入范围</b><span>勾选相册、下载目录或自定义文件夹，并展示预计的文件数量与占用空间。</span></div></li>
+      <li class="flow-item"><span class="flow-no">3</span><div class="flow-text"><b>预览与去重</b><span>扫描文件清单，跳过 NAS 中已存在的内容，只导入新增或变化的文件。</span></div></li>
+      <li class="flow-item"><span class="flow-no">4</span><div class="flow-text"><b>导入与校验</b><span>写入「书房 NAS › 鸿蒙 › Mate 70」，完成后展示导入报告与失败项。</span></div></li>
+    </ol>
+    <div class="modal-note"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg><span>规划中能力 · 本原型不会读取设备或导入任何文件。</span></div>
+    <div class="modal-actions"><button type="button" class="btn btn-primary btn--sm" data-close-dialog>知道了</button></div>
+  </div>
+</dialog>
+
+<!-- ============================== Harmony assessment dialog ============================== -->
+<dialog class="modal modal--narrow" id="assessDialog" aria-labelledby="assessTitle">
+  <div class="modal-body">
+    <div class="modal-head">
+      <span class="modal-icon modal-icon--warn" aria-hidden="true"><svg class="icon"><use href="#i-alert"/></svg></span>
+      <div class="modal-heading">
+        <h3 id="assessTitle">系统全量备份 · 可行性评估</h3>
+        <p>路径 B · 在投入开发之前，需要先回答四个问题。</p>
+      </div>
+      <button type="button" class="icon-btn icon-btn--plain modal-close" data-close-dialog aria-label="关闭"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+    </div>
+    <ul class="assess-list">
+      <li class="assess-item"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg><div><b>HDC 可用性</b><span>目标系统版本是否开放所需的 HDC 能力与授权？</span></div><span class="assess-q">待验证</span></li>
+      <li class="assess-item"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg><div><b>数据范围</b><span>应用数据、系统设置等能否完整导出，范围是否可预期？</span></div><span class="assess-q">待验证</span></li>
+      <li class="assess-item"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg><div><b>增量与性能</b><span>是否支持增量备份，耗时、电量与占用是否可以接受？</span></div><span class="assess-q">待评估</span></li>
+      <li class="assess-item"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg><div><b>恢复闭环</b><span>能否在真实设备上完成一次可验证的完整恢复？</span></div><span class="assess-q">待验证</span></li>
+    </ul>
+    <div class="modal-note"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg><span>建议：先交付文件导入路径；上述问题全部有结论后，再决定是否投入系统全量备份。本页不构成能力承诺。</span></div>
+    <div class="modal-actions">
+      <button type="button" class="btn btn-outline btn--sm" data-close-dialog>关闭</button>
+      <button type="button" class="btn btn-primary btn--sm" id="assessToFlow">先看导入流程</button>
+    </div>
+  </div>
+</dialog>
+
+<div class="toast-region" id="toastRegion" role="status" aria-live="polite" aria-atomic="false"></div>
+
+<script>
+/* ==========================================================================
+   Pengpai Backup · multi-platform hub prototype
+   Static demo only: no network, no storage, no device or backup operations.
+   ========================================================================== */
+(function () {
+  'use strict';
+  const $ = (sel, root = document) => root.querySelector(sel);
+  const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+
+  const VIEW_META = {
+    overview: { title: '多端概览', sub: '三台设备、一个本地备份空间，状态一目了然。', doc: '多端概览 · 澎湃备份' },
+    devices: { title: '全部设备', sub: '按平台查看接入状态、备份进度与下一步动作。', doc: '全部设备 · 澎湃备份' },
+    apple: { title: 'Apple 备份', sub: '规划接入 · USB 首次完整 + Wi‑Fi 增量', doc: 'Apple 备份 · 澎湃备份' },
+    harmony: { title: '鸿蒙接入', sub: '可行性评估 · 先文件导入，再评估系统全量备份', doc: '鸿蒙接入 · 澎湃备份' }
+  };
+
+  /* Platform data is demo content used by the device cards and drawer. */
+  const DEVICES = [
+    {
+      id: 'apple', platform: 'apple', glyph: 'A', name: 'iPhone 16 Pro', sub: 'Apple · iPhone（规划接入）',
+      status: '准备接入', pill: 'pill--amber', dot: false,
+      meta: [['上次备份', '尚无记录', true], ['已用空间', '—', true]],
+      note: 'USB 首次完整 → Wi‑Fi 增量（规划中）', noteIcon: 'i-usb',
+      foot: '新设备 · 等待接入', linkLabel: '查看接入步骤', linkAction: 'nav', linkValue: 'apple',
+      search: 'apple iphone 16 pro 苹果 ios 新设备 准备接入 规划'
+    },
+    {
+      id: 'xiaomi', platform: 'xiaomi', glyph: '米', name: 'Xiaomi 15 Ultra', sub: '小米 · 已支持',
+      status: '在线 · 已备份', pill: 'pill--ok', dot: true,
+      meta: [['上次备份', '12-24 02:10', false], ['已用空间', '246.8 GB', false]],
+      note: '最近一次增量备份 2.6 GB · 演示数据', noteIcon: 'i-history',
+      foot: '已守护 246.8 GB 数据', linkLabel: '查看设备', linkAction: 'open', linkValue: 'xiaomi',
+      search: 'xiaomi 小米 15 ultra hyperos 在线 已备份 已支持'
+    },
+    {
+      id: 'harmony', platform: 'harmony', glyph: '鸿', name: '华为 Mate 70', sub: '鸿蒙 · 可行性评估中',
+      status: '待接入', pill: 'pill--neutral', dot: false,
+      meta: [['上次备份', '尚无记录', true], ['可导入内容', '约 42 GB', false]],
+      note: 'MTP / HDC 文件导入先行 · 全量备份需评估', noteIcon: 'i-info',
+      foot: '建议路径：照片与文件导入', linkLabel: '评估接入路径', linkAction: 'nav', linkValue: 'harmony',
+      search: 'harmony harmonyos 鸿蒙 华为 mate 70 待接入 评估 文件导入 照片'
+    }
+  ];
+
+  const DRAWER = {
+    apple: {
+      platform: 'apple', glyph: 'A', name: 'iPhone 16 Pro', platformLabel: 'Apple · 规划接入',
+      pill: '准备接入', pillClass: 'pill--amber', dot: false,
+      rows: [
+        ['设备系统', 'iOS（待识别）'], ['接入方式', 'USB 首次完整 + Wi‑Fi 增量（规划）'],
+        ['上次备份', '尚无记录'], ['存储位置', '尚未分配'], ['备份范围', '接入后选择']
+      ],
+      noteTitle: '关于这个状态',
+      note: 'Apple 备份目前为规划能力，尚未接入。这张设备卡用于预览接入后的信息结构，不代表真实设备。',
+      primary: { label: '查看接入步骤', action: 'nav', value: 'apple' }
+    },
+    xiaomi: {
+      platform: 'xiaomi', glyph: '米', name: 'Xiaomi 15 Ultra', platformLabel: '小米 · 已支持',
+      pill: '在线 · 已备份', pillClass: 'pill--ok', dot: true,
+      rows: [
+        ['设备系统', 'Xiaomi HyperOS（演示）'], ['连接方式', '局域网 · Wi‑Fi（演示）'],
+        ['上次备份', '12-24 02:10 · 增量 2.6 GB（演示）'], ['已用空间', '246.8 GB / 512 GB（演示）'],
+        ['存储位置', '书房 NAS › backups › xiaomi › 15-ultra']
+      ],
+      noteTitle: '演示数据',
+      note: '小米备份沿用现有已支持能力，此处数据与操作均为演示，不会发起真实备份。',
+      primary: { label: '立即备份（演示）', action: 'toast', value: '演示模式：已模拟发起一次增量备份，不会写入任何数据。' }
+    },
+    harmony: {
+      platform: 'harmony', glyph: '鸿', name: '华为 Mate 70', platformLabel: '鸿蒙 · 可行性评估中',
+      pill: '待接入', pillClass: 'pill--neutral', dot: false,
+      rows: [
+        ['设备系统', 'HarmonyOS（待验证）'], ['接入方式', 'MTP / HDC（待验证）'],
+        ['上次备份', '尚无记录'], ['可导入内容', '约 42 GB 照片与文件（演示估算）'], ['存储位置', '尚未分配']
+      ],
+      noteTitle: '能力边界',
+      note: '系统全量备份依赖 HDC 与系统授权能力，需先完成可行性验证；建议从照片与文件导入开始。',
+      primary: { label: '评估接入路径', action: 'nav', value: 'harmony' }
+    }
+  };
+
+  const APPLE_STEPS = [
+    {
+      title: '信任此电脑', hint: 'USB 连接并在手机上授权',
+      detail: '使用数据线将 iPhone 连接到运行澎湃备份的电脑，在手机上点按「信任」，并保持设备解锁。'
+    },
+    {
+      title: '选择存储位置', hint: 'NAS 目录与保留策略',
+      detail: '为这台 iPhone 选择 NAS 上的备份目录与保留策略。正式接入后，可在此处更改存储位置。'
+    },
+    {
+      title: '开始首次备份', hint: 'USB 完整备份 · 待接入',
+      detail: '确认后通过 USB 执行首次完整备份，此后按策略通过 Wi‑Fi 做增量同步。该能力当前尚未实现，按钮保持锁定。'
+    }
+  ];
+  const APPLE_NEXT = ['下一步 · 选择存储位置', '下一步 · 开始首次备份', '开始首次备份（待接入）'];
+
+  const state = { view: 'overview', filter: 'all', search: '', appleStep: 0 };
+  const DIALOG_IDS = ['connectDialog', 'deviceDialog', 'flowDialog', 'assessDialog'];
+  const searchInput = $('#searchInput');
+  const connectDialog = $('#connectDialog');
+  const deviceDialog = $('#deviceDialog');
+  const flowDialog = $('#flowDialog');
+  const assessDialog = $('#assessDialog');
+
+  /* ------------------------------ Toasts ------------------------------ */
+  function toast(message, tone = 'info') {
+    const region = $('#toastRegion');
+    if (!region) return;
+    const el = document.createElement('div');
+    el.className = 'toast toast--' + (tone === 'ok' ? 'ok' : 'info');
+    const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    icon.setAttribute('class', 'icon');
+    icon.setAttribute('aria-hidden', 'true');
+    const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+    use.setAttribute('href', tone === 'ok' ? '#i-check' : '#i-info');
+    icon.appendChild(use);
+    const text = document.createElement('span');
+    text.textContent = message;
+    el.appendChild(icon);
+    el.appendChild(text);
+    region.appendChild(el);
+    while (region.children.length > 3) region.removeChild(region.firstElementChild);
+    window.setTimeout(() => {
+      el.classList.add('is-leaving');
+      window.setTimeout(() => el.remove(), 260);
+    }, 3600);
+  }
+
+  /* ------------------------------ Device cards ------------------------------ */
+  function cardTemplate(d) {
+    const meta = d.meta.map(([k, v, muted]) =>
+      '<div><span class="meta-k">' + k + '</span><span class="meta-v' + (muted ? ' is-muted' : '') + '">' + v + '</span></div>'
+    ).join('');
+    const arrow = '<svg class="icon" aria-hidden="true"><use href="#i-arrow-right"/></svg>';
+    const action = d.linkAction === 'open'
+      ? '<button type="button" class="link-btn" data-open-device="' + d.id + '">' + d.linkLabel + arrow + '</button>'
+      : '<button type="button" class="link-btn" data-nav="' + d.linkValue + '">' + d.linkLabel + arrow + '</button>';
+    return (
+      '<article class="device-card" data-platform="' + d.platform + '" data-device="' + d.id + '" data-search="' + d.search + '">' +
+        '<div class="device-head">' +
+          '<span class="pglyph pglyph--' + d.platform + '" aria-hidden="true">' + d.glyph + '</span>' +
+          '<div class="device-id">' +
+            '<button type="button" class="device-title-btn" data-open-device="' + d.id + '" aria-label="查看 ' + d.name + ' 设备详情"><span class="device-name">' + d.name + '</span></button>' +
+            '<div class="device-sub">' + d.sub + '</div>' +
+          '</div>' +
+          '<span class="pill ' + d.pill + '">' + (d.dot ? '<i></i>' : '') + d.status + '</span>' +
+        '</div>' +
+        '<div class="device-meta">' + meta + '</div>' +
+        '<div class="device-note"><svg class="icon" aria-hidden="true"><use href="#' + d.noteIcon + '"/></svg><span>' + d.note + '</span></div>' +
+        '<div class="device-foot"><span class="state-text">' + d.foot + '</span>' + action + '</div>' +
+      '</article>'
+    );
+  }
+  /* Shown only when the grid is wide enough for two columns (see CSS). */
+  const ADD_TILE =
+    '<button type="button" class="device-add" data-open-connect aria-label="接入新设备">' +
+      '<span class="device-add-icon" aria-hidden="true"><svg class="icon"><use href="#i-plus"/></svg></span>' +
+      '<span class="device-add-title">接入新设备</span>' +
+      '<span class="device-add-sub">Apple、小米或鸿蒙 · 选择平台查看对应接入路径</span>' +
+    '</button>';
+  $('#overviewDevices').innerHTML = DEVICES.map(cardTemplate).join('') + ADD_TILE;
+  $('#devicesList').innerHTML = DEVICES.map(cardTemplate).join('') + ADD_TILE;
+
+  /* ------------------------------ Device drawer ------------------------------ */
+  function openDeviceDrawer(id) {
+    const d = DRAWER[id];
+    if (!d || !deviceDialog) return;
+    const closeIcon = '<svg class="icon" aria-hidden="true"><use href="#i-close"/></svg>';
+    $('#drawerBody').innerHTML =
+      '<div class="modal-head">' +
+        '<div class="drawer-head-main">' +
+          '<span class="pglyph pglyph--' + d.platform + ' pglyph--lg" aria-hidden="true">' + d.glyph + '</span>' +
+          '<div class="drawer-title-wrap"><h3 id="drawerTitle">' + d.name + '</h3><div class="drawer-platform">' + d.platformLabel + '</div></div>' +
+        '</div>' +
+        '<button type="button" class="icon-btn icon-btn--plain modal-close" data-close-dialog aria-label="关闭">' + closeIcon + '</button>' +
+      '</div>' +
+      '<div class="drawer-status-row"><span class="pill ' + d.pillClass + '">' + (d.dot ? '<i></i>' : '') + d.pill + '</span><span class="demo-tag">演示数据</span></div>' +
+      '<p class="drawer-section-label">设备信息</p>' +
+      '<dl class="drawer-rows">' + d.rows.map(([k, v]) => '<div class="drawer-row"><dt>' + k + '</dt><dd>' + v + '</dd></div>').join('') + '</dl>' +
+      '<div class="drawer-demo"><b>' + d.noteTitle + '</b>' + d.note + '</div>';
+    $('#drawerFoot').innerHTML =
+      '<button type="button" class="btn btn-outline" data-close-dialog>关闭</button>' +
+      '<button type="button" class="btn btn-primary" data-drawer-primary="' + id + '">' + d.primary.label +
+      '<svg class="icon" aria-hidden="true"><use href="#i-arrow-right"/></svg></button>';
+    if (!deviceDialog.open) deviceDialog.showModal();
+  }
+  function handleDrawerPrimary(id) {
+    const d = DRAWER[id];
+    if (!d) return;
+    deviceDialog.close();
+    if (d.primary.action === 'nav') go(d.primary.value);
+    else toast(d.primary.value, 'ok');
+  }
+
+  /* ------------------------------ Filters / search ------------------------------ */
+  function applyFilters() {
+    const q = state.search.trim().toLowerCase();
+    const hasQuery = state.search.length > 0;
+    $$('.device-card').forEach(card => {
+      const okPlatform = state.filter === 'all' || card.dataset.platform === state.filter;
+      const haystack = ((card.dataset.search || '') + ' ' + card.textContent).toLowerCase();
+      const okQuery = !q || haystack.includes(q);
+      const show = okPlatform && okQuery;
+      card.hidden = !show;
+    });
+    // The same three cards are rendered in both grids; count one set only.
+    const shown = $$('#overviewDevices .device-card:not([hidden])').length;
+    $$('[data-device-empty]').forEach(el => { el.hidden = shown > 0; });
+    $$('.device-add').forEach(el => { el.hidden = shown === 0; });
+    $$('[data-device-empty] b').forEach(el => {
+      el.textContent = hasQuery ? '没有找到匹配的设备' : '这个平台暂时还没有设备';
+    });
+    $$('[data-device-count]').forEach(el => { el.textContent = '显示 ' + shown + ' / ' + DEVICES.length + ' 台'; });
+
+    let recentShown = 0;
+    $$('[data-recent-row]').forEach(row => {
+      const okPlatform = state.filter === 'all' || row.dataset.platform === state.filter;
+      const haystack = ((row.dataset.search || '') + ' ' + row.textContent).toLowerCase();
+      const okQuery = !q || haystack.includes(q);
+      const show = okPlatform && okQuery;
+      row.hidden = !show;
+      if (show) recentShown += 1;
+    });
+    const recentEmpty = $('#recentEmpty');
+    if (recentEmpty) recentEmpty.hidden = recentShown > 0;
+
+    const clear = $('#searchClear');
+    if (clear) clear.hidden = !hasQuery;
+    const kbd = $('.search kbd');
+    if (kbd) kbd.hidden = hasQuery;
+  }
+  function syncFilterButtons() {
+    $$('[data-filter]').forEach(btn => {
+      btn.setAttribute('aria-pressed', String(btn.dataset.filter === state.filter));
+    });
+  }
+  function setFilter(filter) {
+    state.filter = filter;
+    syncFilterButtons();
+    applyFilters();
+  }
+  function clearSearch() {
+    state.search = '';
+    if (searchInput) searchInput.value = '';
+    applyFilters();
+  }
+  function clearFilters() {
+    state.filter = 'all';
+    state.search = '';
+    if (searchInput) searchInput.value = '';
+    syncFilterButtons();
+    applyFilters();
+  }
+
+  if (searchInput) {
+    searchInput.addEventListener('input', () => {
+      state.search = searchInput.value;
+      if (searchInput.value.trim() && state.view !== 'overview' && state.view !== 'devices') go('devices');
+      applyFilters();
+    });
+    searchInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        clearSearch();
+        searchInput.blur();
+      }
+    });
+  }
+  const searchClearBtn = $('#searchClear');
+  if (searchClearBtn) {
+    searchClearBtn.addEventListener('click', () => {
+      clearSearch();
+      if (searchInput) searchInput.focus();
+    });
+  }
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return;
+    const t = e.target;
+    const tag = (t && t.tagName || '').toLowerCase();
+    if (tag === 'input' || tag === 'textarea' || (t && t.isContentEditable)) return;
+    if ($$('dialog[open]').length) return;
+    const box = $('.search');
+    if (!box || !searchInput || window.getComputedStyle(box).display === 'none') return;
+    e.preventDefault();
+    searchInput.focus();
+    searchInput.select();
+  });
+
+  /* ------------------------------ View routing ------------------------------ */
+  function closeDialogs() {
+    DIALOG_IDS.forEach(id => {
+      const d = document.getElementById(id);
+      if (d && d.open) d.close();
+    });
+  }
+  function setView(view, opts = {}) {
+    if (!VIEW_META[view]) view = 'overview';
+    state.view = view;
+    $$('.view').forEach(el => { el.classList.toggle('is-active', el.dataset.view === view); });
+    $$('.nav-item[data-nav]').forEach(el => {
+      const active = el.dataset.nav === view;
+      el.classList.toggle('is-active', active);
+      if (active) el.setAttribute('aria-current', 'page');
+      else el.removeAttribute('aria-current');
+    });
+    const meta = VIEW_META[view];
+    $('#pageTitle').textContent = meta.title;
+    $('#pageSub').textContent = meta.sub;
+    document.title = meta.doc;
+    applyFilters();
+    if (!opts.keepScroll) window.scrollTo(0, 0);
+  }
+  function go(view) {
+    if (!VIEW_META[view]) view = 'overview';
+    closeDialogs();
+    const current = (location.hash || '#overview').slice(1);
+    if (current === view) setView(view);
+    else location.hash = view;
+  }
+  window.addEventListener('hashchange', () => {
+    setView((location.hash || '#overview').slice(1));
+  });
+
+  /* ------------------------------ Apple stepper ------------------------------ */
+  function renderAppleStep() {
+    const s = state.appleStep;
+    $$('.steps .step').forEach((el, i) => {
+      const st = i < s ? 'done' : (i === s ? 'current' : 'todo');
+      el.dataset.state = st;
+      if (st === 'current') el.setAttribute('aria-current', 'step');
+      else el.removeAttribute('aria-current');
+      el.querySelector('.step-num').innerHTML = st === 'done'
+        ? '<svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>'
+        : String(i + 1);
+    });
+    $('#stepDetail').textContent = APPLE_STEPS[s].detail;
+    $('#appleProgress').textContent = (s + 1) + ' / 3';
+    const prev = $('#applePrev');
+    const next = $('#appleNext');
+    const reset = $('#appleReset');
+    prev.disabled = s === 0;
+    reset.hidden = s === 0;
+    if (s === 2) {
+      next.disabled = true;
+      next.innerHTML = '<svg class="icon" aria-hidden="true"><use href="#i-lock"/></svg>开始首次备份（待接入）';
+    } else {
+      next.disabled = false;
+      next.innerHTML = APPLE_NEXT[s] + '<svg class="icon" aria-hidden="true"><use href="#i-arrow-right"/></svg>';
+    }
+  }
+  $$('.steps .step').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const n = Number(btn.dataset.step);
+      if (Number.isInteger(n) && n >= 0 && n <= 2) {
+        state.appleStep = n;
+        renderAppleStep();
+      }
+    });
+  });
+  const applePrev = $('#applePrev');
+  const appleNext = $('#appleNext');
+  const appleReset = $('#appleReset');
+  if (applePrev) applePrev.addEventListener('click', () => {
+    if (state.appleStep > 0) { state.appleStep -= 1; renderAppleStep(); }
+  });
+  if (appleNext) appleNext.addEventListener('click', () => {
+    if (state.appleStep < 2) {
+      const reachedFinal = state.appleStep === 1;
+      state.appleStep += 1;
+      renderAppleStep();
+      if (reachedFinal) toast('演示：已推进到「开始首次备份」。该步骤需本地备份组件就绪后才能继续。', 'info');
+    }
+  });
+  if (appleReset) appleReset.addEventListener('click', () => {
+    state.appleStep = 0;
+    renderAppleStep();
+    toast('已重置接入演示。', 'info');
+  });
+
+  /* ------------------------------ Connect dialog ------------------------------ */
+  function handleConnect(platform) {
+    closeDialogs();
+    clearSearch();
+    if (platform === 'apple') {
+      go('apple');
+    } else if (platform === 'harmony') {
+      go('harmony');
+    } else {
+      setFilter('all');
+      go('devices');
+      toast('小米备份为已支持能力，沿用现有流程；本原型不会发起真实备份。', 'ok');
+    }
+  }
+
+  /* ------------------------------ Switches ------------------------------ */
+  function toggleSwitch(sw) {
+    const next = sw.getAttribute('aria-checked') !== 'true';
+    sw.setAttribute('aria-checked', String(next));
+    const label = sw.dataset.switchLabel || '该选项';
+    toast('演示：已' + (next ? '开启' : '关闭') + '「' + label + '」，不会写入真实策略。', 'ok');
+  }
+
+  /* ------------------------------ Global click delegation ------------------------------ */
+  document.addEventListener('click', (e) => {
+    const t = e.target;
+    if (!(t instanceof Element)) return;
+
+    const closer = t.closest('[data-close-dialog]');
+    if (closer) {
+      const d = closer.closest('dialog');
+      if (d) d.close();
+      return;
+    }
+    const nav = t.closest('[data-nav]');
+    if (nav) { go(nav.dataset.nav); return; }
+    const stub = t.closest('[data-stub]');
+    if (stub) {
+      const label = stub.dataset.stub;
+      toast(label === '小米备份'
+        ? '「小米备份」沿用现有已支持流程，本次原型不展开；可查看多端概览与全部设备。'
+        : '「' + label + '」为原型占位 · 当前可体验多端概览、全部设备、Apple 备份与鸿蒙接入。', 'info');
+      return;
+    }
+    const openConnect = t.closest('[data-open-connect]');
+    if (openConnect) {
+      if (connectDialog && !connectDialog.open) connectDialog.showModal();
+      return;
+    }
+    const connect = t.closest('[data-connect]');
+    if (connect) { handleConnect(connect.dataset.connect); return; }
+    const filterBtn = t.closest('[data-filter]');
+    if (filterBtn) { setFilter(filterBtn.dataset.filter); return; }
+    const clearBtn = t.closest('[data-clear-filters]');
+    if (clearBtn) { clearFilters(); return; }
+    const openDev = t.closest('[data-open-device]');
+    if (openDev) { openDeviceDrawer(openDev.dataset.openDevice); return; }
+    const dialogBtn = t.closest('[data-dialog]');
+    if (dialogBtn) {
+      const d = document.getElementById(dialogBtn.dataset.dialog);
+      if (d && !d.open) d.showModal();
+      return;
+    }
+    const sw = t.closest('.switch');
+    if (sw) { toggleSwitch(sw); return; }
+    const primary = t.closest('[data-drawer-primary]');
+    if (primary) { handleDrawerPrimary(primary.dataset.drawerPrimary); return; }
+    const card = t.closest('.device-card');
+    if (card) { openDeviceDrawer(card.dataset.device); return; }
+  });
+
+  /* Backdrop clicks close the native dialogs. */
+  [connectDialog, deviceDialog, flowDialog, assessDialog].forEach(d => {
+    if (!d) return;
+    d.addEventListener('click', (e) => { if (e.target === d) d.close(); });
+  });
+  const assessToFlow = $('#assessToFlow');
+  if (assessToFlow) {
+    assessToFlow.addEventListener('click', () => {
+      if (assessDialog) assessDialog.close();
+      if (flowDialog && !flowDialog.open) flowDialog.showModal();
+    });
+  }
+
+  /* ------------------------------ Topbar utilities ------------------------------ */
+  const refreshBtn = $('#refreshBtn');
+  if (refreshBtn) {
+    refreshBtn.addEventListener('click', () => {
+      if (refreshBtn.classList.contains('is-spinning')) return;
+      refreshBtn.classList.add('is-spinning');
+      refreshBtn.disabled = true;
+      window.setTimeout(() => {
+        refreshBtn.classList.remove('is-spinning');
+        refreshBtn.disabled = false;
+        toast('已刷新演示数据 · 原型未连接真实服务，状态不会变化。', 'ok');
+      }, 650);
+    });
+  }
+  const bellBtn = $('#bellBtn');
+  if (bellBtn) {
+    bellBtn.addEventListener('click', () => {
+      toast('暂无新通知 · 这里将汇总备份完成、异常与设备接入提醒。', 'info');
+    });
+  }
+
+  /* ------------------------------ Boot ------------------------------ */
+  renderAppleStep();
+  const initial = (location.hash || '#overview').slice(1);
+  syncFilterButtons();
+  setView(VIEW_META[initial] ? initial : 'overview', { keepScroll: true });
+})();
+</script>
+</body>
+</html>

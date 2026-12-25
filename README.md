@@ -1,12 +1,32 @@
 # 澎湃备份 · Pengpai Backup
 
 面向 Windows 的原生桌面备份管理工具，附带可在 Linux / Docker 运行的网页管理版。
-本仓库是**洁净室重新实现**的 Windows 原生移植（Go 后端 + Python 协议适配 + 纯 Go
-私有 SMB 服务 + 原创图标/桌面壳），不包含原始闭源 FPK 二进制。
+本仓库是**洁净室重新实现**的跨平台管理工具（Go 后端 + Python 协议适配 + 纯 Go
+私有 SMB 服务 + 原创图标/桌面壳），源码与构建不依赖原始闭源 FPK；`references/`
+仅单独归档用户提供的对照包。
 
 当前版本：**1.1.36-native.6**（桌面版）/ **pengpai-desktop 1.0.0**。
 
 ![澎湃备份重设计桌面管理界面](assets/screenshot-desktop.png)
+
+## 多端备份（Apple / 小米 / 鸿蒙）设计原型
+
+> **原型设计阶段**：当前已实现并真机验证的是小米备份；Apple 与鸿蒙仅完成可行性分析
+> 和界面概念，不是已上线功能。原型里全部是演示数据。
+
+- 独立可交互 HTML 原型：[design/multiplatform-backup.html](design/multiplatform-backup.html)
+  （单文件、离线打开；`#overview` / `#devices` / `#apple` / `#harmony` 四个视图）。
+- 设计预览：[多端概览](assets/design-multiplatform-overview.png) ·
+  [Apple 规划页](assets/design-multiplatform-apple.png) ·
+  [鸿蒙评估页](assets/design-multiplatform-harmony.png)。
+- 产品/嵌入架构与分阶段方案：[MULTIPLATFORM-BACKUP-PROPOSAL.md](MULTIPLATFORM-BACKUP-PROPOSAL.md)。
+- `te-xiaoniu-iphone-backup-1.0.zip` 分析：[docs/apple-backup-feasibility.md](docs/apple-backup-feasibility.md)。
+  它是 fnOS x86_64 专用闭源 Linux FPK（实际版本1.0.33），**不能直接嵌入 Windows/Go
+  应用**；建议用上游开源 libimobiledevice/idevicebackup2 自建 Apple 适配器，先做 USB PoC。
+- 鸿蒙分析：[docs/harmony-backup-feasibility.md](docs/harmony-backup-feasibility.md)。
+  HarmonyOS 5/6/7 无 adb、HDC 不是备份 API；建议先做 Windows MTP/PTP 照片文件导入，
+  HiSuite 原生格式导入作为二期研究，不承诺系统全量备份/一键还原。
+- 设计交互/响应式/审计说明：[docs/ui-multiplatform-design-notes.md](docs/ui-multiplatform-design-notes.md)。
 
 ## 功能概览
 
@@ -90,6 +110,8 @@ PENGPAI_SMB=off ./dist-linux/pengpai-web-linux-amd64 \
 | `src/web/` | 无外部依赖的 HTML/CSS/JS 重设计管理页面 |
 | `Dockerfile`、`docker-compose.yml`、`.dockerignore` | 仅 Linux 网页版的镜像与 Compose |
 | `DEPLOY-LINUX-DOCKER.md` | Docker/Linux 部署、持久化与 systemd 说明 |
+| `design/multiplatform-backup.html` | Apple/小米/鸿蒙多端备份工作台 HTML 交互原型（演示数据） |
+| `MULTIPLATFORM-BACKUP-PROPOSAL.md`、`docs/` | 多端嵌入架构、Apple/鸿蒙可行性、设计说明 |
 | `TROUBLESHOOT-WINDOWS-DISCOVERY.md` | Server 2022 有线/WiFi 发现排障、日志位置、端口/防火墙/AP 检查 |
 | `VERSION-1.45-SYNC.md` | 1.1.36→1.1.45 差异结论、已同步协议改动与未移植功能边界 |
 | `references/` | 用户提供的 1.1.36 与 1.1.45 原始 FPK 参考包（仅作对照/兼容研究，不属于构建输入；含第三方闭源内容） |
