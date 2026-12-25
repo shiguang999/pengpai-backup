@@ -2,6 +2,7 @@
 /dist/
 /dist-linux/
 /work/
+/apple-kit/
 /smbgo/
 /src/*.exe
 /src/*.test

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""End-to-end API smoke for native.6 retention, tasks, cloud and restore APIs.
+"""End-to-end API smoke for retention, tasks, cloud and restore APIs.
 
 Runs the packaged Windows executable against throwaway data, in the same spirit
 as e2e_smoke.py. It never uses the real %LOCALAPPDATA%\\Pengpai data.
@@ -70,7 +70,7 @@ def main() -> int:
             except Exception:
                 pass
             time.sleep(0.2)
-        s.check("native.6 server healthy", isinstance(health, dict) and health.get("version") == "1.1.36-native.6" and health.get("status") == "ok", health)
+        s.check("native.7 server healthy", isinstance(health, dict) and health.get("version") == "1.1.36-native.7" and health.get("status") == "ok", health)
         _, caps, _ = s.request("GET", "/api/v1/capabilities")
         s.csrf = (caps.get("auth") or {}).get("csrfToken", "")
         feat = caps.get("features") or {}

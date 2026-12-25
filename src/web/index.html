@@ -5,13 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
   <meta name="theme-color" content="#0B1F1C">
-  <meta name="description" content="澎湃备份 · Pengpai Backup — Windows 桌面版本机备份管理">
+  <meta name="description" content="澎湃备份 · Pengpai Backup — 小米、Apple 与鸿蒙的多端本机备份工作台">
   <meta name="guicang-csrf" content="__CSRF_TOKEN__">
   <meta name="guicang-csrf-token" content="__CSRF_TOKEN__">
   <meta name="guicang-version" content="__VERSION__">
-  <title>概览 · 澎湃备份</title>
+  <title>多端概览 · 澎湃备份</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="app.css">
+  <link rel="stylesheet" href="platform.css">
 </head>
 <body>
 <!-- Local icon sprite: every icon in the interface comes from these symbols. No external assets. -->
@@ -70,6 +71,14 @@
   <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M4 9.5a12 12 0 0 1 16 0"/><path d="M7 13a7.5 7.5 0 0 1 10 0"/><path d="M10 16.3a3 3 0 0 1 4 0"/><circle cx="12" cy="19.3" r=".8" fill="currentColor" stroke="none"/></symbol>
   <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4.5" y="10.5" width="15" height="10" rx="2"/><path d="M8 10.5V7.8a4 4 0 0 1 8 0v2.7"/></symbol>
   <symbol id="i-sparkle" viewBox="0 0 24 24"><path d="M12 3.5c.7 4.6 3.4 7.3 8 8-4.6.7-7.3 3.4-8 8-.7-4.6-3.4-7.3-8-8 4.6-.7 7.3-3.4 8-8Z"/></symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="4" y="4" width="6.4" height="6.4" rx="1.8"/><rect x="13.6" y="4" width="6.4" height="6.4" rx="1.8"/><rect x="4" y="13.6" width="6.4" height="6.4" rx="1.8"/><rect x="13.6" y="13.6" width="6.4" height="6.4" rx="1.8"/></symbol>
+  <symbol id="i-devices" viewBox="0 0 24 24"><rect x="2.6" y="4.2" width="13.2" height="9.8" rx="2"/><path d="M6.2 18.2h5M8.8 14.2v4"/><rect x="15.8" y="8.2" width="5.6" height="11.4" rx="1.7"/></symbol>
+  <symbol id="i-usb" viewBox="0 0 24 24"><path d="M9 3.5v4.8M15 3.5v4.8"/><path d="M7 8.3h10v2.6a5 5 0 0 1-10 0z"/><path d="M12 15.9v4.6M10.2 18.7h3.6"/></symbol>
+  <symbol id="i-history" viewBox="0 0 24 24"><path d="M3.6 12a8.4 8.4 0 1 0 2.5-6"/><path d="M3.6 4.6v4.1h4.1"/><path d="M12 7.7v4.8l3.1 1.9"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.8"/><path d="m16 16 4.4 4.4"/></symbol>
+  <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.6"/><path d="M9.6 9.3a2.5 2.5 0 1 1 3.8 2.1c-.9.55-1.4 1.05-1.4 2"/><circle cx="12" cy="16.7" r=".8" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="M10.2 13.8a4.2 4.2 0 0 0 5.94 0l2.3-2.3a4.2 4.2 0 1 0-5.94-5.94l-1.2 1.2"/><path d="M13.8 10.2a4.2 4.2 0 0 0-5.94 0l-2.3 2.3a4.2 4.2 0 1 0 5.94 5.94l1.2-1.2"/></symbol>
+  <symbol id="i-arrow-right" viewBox="0 0 24 24"><path d="M4.5 12h14.5"/><path d="m13.2 6.2 5.8 5.8-5.8 5.8"/></symbol>
 </svg>
 
 <div id="app" class="app">
@@ -89,13 +98,22 @@
       <div class="nav-group">
         <div class="nav-group-title">工作台</div>
         <button class="nav-item is-active" type="button" data-tab="overview" aria-current="page">
-          <svg class="icon" aria-hidden="true"><use href="#i-home"></use></svg><span>概览</span>
+          <svg class="icon" aria-hidden="true"><use href="#i-grid"></use></svg><span>多端概览</span>
+        </button>
+        <button class="nav-item" type="button" data-tab="devices">
+          <svg class="icon" aria-hidden="true"><use href="#i-devices"></use></svg><span>全部设备</span>
         </button>
       </div>
       <div class="nav-group">
-        <div class="nav-group-title">备份与数据</div>
+        <div class="nav-group-title">设备与备份</div>
         <button class="nav-item" type="button" data-tab="records">
-          <svg class="icon" aria-hidden="true"><use href="#i-archive"></use></svg><span>备份记录</span>
+          <svg class="icon" aria-hidden="true"><use href="#i-archive"></use></svg><span>小米备份</span><em class="nav-flag nav-flag--ok">已支持</em>
+        </button>
+        <button class="nav-item" type="button" data-tab="apple">
+          <svg class="icon" aria-hidden="true"><use href="#i-phone"></use></svg><span>Apple 备份</span><em class="nav-flag" id="nav-apple-flag">检查中</em>
+        </button>
+        <button class="nav-item" type="button" data-tab="harmony">
+          <svg class="icon" aria-hidden="true"><use href="#i-sparkle"></use></svg><span>鸿蒙接入</span><em class="nav-flag nav-flag--eval">评估</em>
         </button>
         <button class="nav-item" type="button" data-tab="files">
           <svg class="icon" aria-hidden="true"><use href="#i-folder"></use></svg><span>文件浏览</span>
@@ -103,32 +121,32 @@
         <button class="nav-item" type="button" data-tab="trash">
           <svg class="icon" aria-hidden="true"><use href="#i-trash"></use></svg><span>回收站</span><em class="nav-badge" id="nav-trash-badge" hidden>0</em>
         </button>
-        <button class="nav-item" type="button" data-tab="retention">
-          <svg class="icon" aria-hidden="true"><use href="#i-clock"></use></svg><span>自动保留</span>
-        </button>
       </div>
       <div class="nav-group">
-        <div class="nav-group-title">智能备份</div>
+        <div class="nav-group-title">策略与自动化</div>
+        <button class="nav-item" type="button" data-tab="retention">
+          <svg class="icon" aria-hidden="true"><use href="#i-shield"></use></svg><span>保留策略</span>
+        </button>
         <button class="nav-item" type="button" data-tab="tasks">
-          <svg class="icon" aria-hidden="true"><use href="#i-tasks"></use></svg><span>任务</span><em class="nav-badge accent" id="nav-task-badge" hidden>0</em>
+          <svg class="icon" aria-hidden="true"><use href="#i-tasks"></use></svg><span>备份任务</span><em class="nav-badge accent" id="nav-task-badge" hidden>0</em>
         </button>
         <button class="nav-item" type="button" data-tab="restore">
           <svg class="icon" aria-hidden="true"><use href="#i-restore"></use></svg><span>跨设备还原</span>
         </button>
-        <button class="nav-item" type="button" data-tab="cloud">
-          <svg class="icon" aria-hidden="true"><use href="#i-cloud"></use></svg><span>云设备</span>
-        </button>
       </div>
       <div class="nav-group">
-        <div class="nav-group-title">设备与设置</div>
+        <div class="nav-group-title">连接与集成</div>
         <button class="nav-item" type="button" data-tab="locations">
           <svg class="icon" aria-hidden="true"><use href="#i-drive"></use></svg><span>备份位置</span>
         </button>
-        <button class="nav-item" type="button" data-tab="settings">
-          <svg class="icon" aria-hidden="true"><use href="#i-sliders"></use></svg><span>设备与 Web 服务</span>
-        </button>
         <button class="nav-item" type="button" data-tab="storage">
           <svg class="icon" aria-hidden="true"><use href="#i-server"></use></svg><span>目录与设备</span>
+        </button>
+        <button class="nav-item" type="button" data-tab="cloud">
+          <svg class="icon" aria-hidden="true"><use href="#i-cloud"></use></svg><span>云设备</span>
+        </button>
+        <button class="nav-item" type="button" data-tab="settings">
+          <svg class="icon" aria-hidden="true"><use href="#i-sliders"></use></svg><span>设备与 Web 服务</span>
         </button>
         <button class="nav-item" type="button" data-tab="session">
           <svg class="icon" aria-hidden="true"><use href="#i-phone"></use></svg><span>小米登录</span>
@@ -152,8 +170,8 @@
   <div class="main">
     <header class="topbar">
       <div class="topbar-titles">
-        <h1 id="page-title">概览</h1>
-        <p id="page-subtitle">本机备份与设备状态一览</p>
+        <h1 id="page-title">多端概览</h1>
+        <p id="page-subtitle">小米、Apple 与鸿蒙，一个本地备份空间</p>
       </div>
       <div class="topbar-actions">
         <div class="pills" aria-label="服务状态">
@@ -168,135 +186,302 @@
     </header>
 
     <main class="content" id="content">
-      <!-- ====================== 概览 ====================== -->
-      <section class="panel is-active" id="panel-overview" data-panel="overview" role="tabpanel" aria-label="概览">
-        <div class="ov-stack">
-          <section class="ov-hero" aria-label="备份工作台">
-            <div class="ov-hero-copy">
-              <span class="eyebrow">本机备份工作台</span>
-              <h2>让备份，稳稳落在本机。</h2>
-              <p id="ov-summary-line">正在读取本机备份状态…</p>
-              <div class="ov-hero-actions">
-                <button class="btn hero-primary" type="button" data-action="refresh-overview">
-                  <svg class="icon" aria-hidden="true"><use href="#i-refresh"></use></svg><span>立即刷新状态</span>
+      <!-- ====================== 多端概览 / 全部设备 / Apple / 鸿蒙 ====================== -->
+      <!-- ====================== 多端概览 ====================== -->
+      <section class="panel is-active" id="panel-overview" data-panel="overview" role="tabpanel" aria-label="多端概览">
+        <div class="mp-stack">
+          <section class="mp-hero" aria-label="多端备份中心">
+            <div class="mp-hero-copy">
+              <div class="mp-hero-eyebrow">PENGPAI BACKUP · 多端备份中心</div>
+              <h2>一台 NAS，守护<span class="mp-hl">每一台手机</span>。</h2>
+              <p id="ov-summary-line">正在读取多端备份状态…</p>
+              <div class="mp-hero-actions">
+                <button class="btn primary" type="button" data-tab-link="devices">
+                  <svg class="icon" aria-hidden="true"><use href="#i-devices"></use></svg><span>管理全部设备</span>
                 </button>
-                <button class="btn hero-ghost" type="button" data-tab-link="locations">
-                  <svg class="icon" aria-hidden="true"><use href="#i-drive"></use></svg><span>管理备份位置</span>
+                <button class="btn hero-ghost" type="button" data-tab-link="harmony">
+                  <span>查看接入路线</span><svg class="icon" aria-hidden="true"><use href="#i-arrow-right"></use></svg>
                 </button>
               </div>
+              <div class="mp-hero-meta" aria-label="实时状态">
+                <span><b id="ov-records">—</b> 条备份记录</span>
+                <span><b id="ov-devices">—</b> 台真实设备</span>
+                <span><b id="ov-active-tasks">—</b> 项进行中任务</span>
+              </div>
             </div>
-            <div class="ov-hero-art" aria-hidden="true">
-              <span class="ov-ring ov-ring-a"></span>
-              <span class="ov-ring ov-ring-b"></span>
-              <span class="ov-orb ov-orb-a"></span>
-              <span class="ov-orb ov-orb-b"></span>
-              <span class="ov-hero-glyph"><svg viewBox="0 0 48 48"><use href="#brand-glyph"></use></svg></span>
+            <div class="mp-hero-stage" aria-hidden="true">
+              <svg class="mp-stage-rings" viewBox="0 0 372 190" fill="none">
+                <circle cx="186" cy="95" r="54" stroke="rgba(246,243,234,.12)"/>
+                <circle cx="186" cy="95" r="84" stroke="rgba(246,243,234,.17)" stroke-dasharray="3 7"/>
+                <circle cx="186" cy="95" r="110" stroke="rgba(246,243,234,.075)"/>
+                <path d="M186 95 84 44" stroke="rgba(246,243,234,.2)" stroke-dasharray="2 5"/>
+                <path d="M186 95 308 30" stroke="rgba(246,243,234,.2)" stroke-dasharray="2 5"/>
+                <path d="M186 95 182 168" stroke="rgba(246,243,234,.2)" stroke-dasharray="2 5"/>
+                <circle cx="352" cy="62" r="3" fill="#F9735B"/>
+                <circle cx="34" cy="150" r="2.5" fill="#34D399"/>
+                <circle cx="296" cy="174" r="2.5" fill="rgba(246,243,234,.45)"/>
+                <circle cx="62" cy="8" r="1.8" fill="rgba(246,243,234,.4)"/>
+              </svg>
+              <div class="mp-hero-hub"><svg viewBox="0 0 48 48"><use href="#brand-glyph"></use></svg></div>
+              <div class="mp-hero-chip mp-hero-chip--apple"><span class="pglyph pglyph--apple">A</span><div><b>Apple</b><span id="ov-hero-apple-sub">状态检查中</span></div></div>
+              <div class="mp-hero-chip mp-hero-chip--xiaomi"><span class="pglyph pglyph--xiaomi">米</span><div><b>小米</b><span id="ov-hero-xiaomi-sub">已支持</span></div></div>
+              <div class="mp-hero-chip mp-hero-chip--harmony"><span class="pglyph pglyph--harmony">鸿</span><div><b>鸿蒙</b><span>接入评估中</span></div></div>
             </div>
           </section>
 
-          <div class="ov-stats" aria-label="关键状态">
-            <article class="stat-card">
-              <span class="stat-icon tint-teal" aria-hidden="true"><svg class="icon"><use href="#i-archive"></use></svg></span>
-              <div class="stat-body">
-                <span class="stat-label">备份记录</span>
-                <span class="stat-value"><span id="ov-records">—</span><small>条</small></span>
-                <span class="stat-sub" id="ov-records-sub">读取中…</span>
+          <div class="mp-section-head">
+            <div class="mp-filter-row">
+              <span class="mp-filter-label" id="ov-filter-label">我的设备 <span class="mp-filter-total" id="ov-device-total">— 台</span></span>
+              <div class="mp-seg" role="group" aria-labelledby="ov-filter-label">
+                <button type="button" class="mp-seg-btn" data-action="platform-filter" data-platform="all" aria-pressed="true">全部<span class="mp-n" data-platform-count="all">0</span></button>
+                <button type="button" class="mp-seg-btn" data-action="platform-filter" data-platform="apple" aria-pressed="false"><span class="mp-seg-dot mp-seg-dot--apple"></span>Apple<span class="mp-n" data-platform-count="apple">0</span></button>
+                <button type="button" class="mp-seg-btn" data-action="platform-filter" data-platform="xiaomi" aria-pressed="false"><span class="mp-seg-dot mp-seg-dot--xiaomi"></span>小米<span class="mp-n" data-platform-count="xiaomi">0</span></button>
+                <button type="button" class="mp-seg-btn" data-action="platform-filter" data-platform="harmony" aria-pressed="false"><span class="mp-seg-dot mp-seg-dot--harmony"></span>鸿蒙<span class="mp-n" data-platform-count="harmony">评估</span></button>
               </div>
-            </article>
-            <article class="stat-card">
-              <span class="stat-icon tint-emerald" aria-hidden="true"><svg class="icon"><use href="#i-phone"></use></svg></span>
-              <div class="stat-body">
-                <span class="stat-label">已发现设备</span>
-                <span class="stat-value"><span id="ov-devices">—</span><small>台</small></span>
-                <span class="stat-sub" id="ov-devices-sub">读取中…</span>
-              </div>
-            </article>
-            <article class="stat-card">
-              <span class="stat-icon tint-coral" aria-hidden="true"><svg class="icon"><use href="#i-tasks"></use></svg></span>
-              <div class="stat-body">
-                <span class="stat-label">进行中任务</span>
-                <span class="stat-value"><span id="ov-active-tasks">—</span><small>项</small></span>
-                <span class="stat-sub" id="ov-active-sub">读取中…</span>
-              </div>
-            </article>
-            <article class="stat-card">
-              <span class="stat-icon tint-amber" aria-hidden="true"><svg class="icon"><use href="#i-wifi"></use></svg></span>
-              <div class="stat-body">
-                <span class="stat-label">手机连接</span>
-                <span class="stat-value stat-value-text" id="ov-session-state">—</span>
-                <span class="stat-sub" id="ov-session-sub">读取中…</span>
-              </div>
-            </article>
+            </div>
+            <button type="button" class="link-btn" data-tab-link="devices">管理全部设备<svg class="icon" aria-hidden="true"><use href="#i-arrow-right"></use></svg></button>
           </div>
+          <div class="mp-device-grid" id="ov-device-grid"></div>
+          <div class="mp-empty-state" id="ov-device-empty" hidden></div>
 
-          <div class="ov-grid-main">
-            <article class="card ov-recent-records-card">
+          <div class="mp-overview-lower">
+            <section class="card mp-recent-card" aria-labelledby="ov-recent-title">
               <div class="card-head">
-                <div><h3>最近备份</h3><p class="card-sub">最近落盘的备份记录，点击可直接浏览文件</p></div>
-                <button class="btn ghost small" type="button" data-tab-link="records">全部记录<svg class="icon icon-sm" aria-hidden="true"><use href="#i-chevron"></use></svg></button>
+                <div><h3 id="ov-recent-title">最近备份</h3><p class="card-sub">小米备份记录与 Apple 实际备份，均来自本机真实接口</p></div>
+                <button class="btn ghost small" type="button" data-tab-link="records">小米记录<svg class="icon icon-sm" aria-hidden="true"><use href="#i-chevron"></use></svg></button>
               </div>
-              <div id="ov-recent-records" class="ov-list"><p class="muted small">正在读取备份记录…</p></div>
-            </article>
-            <article class="card ov-recent-tasks-card">
+              <div class="mp-recent-list" id="ov-recent-records"></div>
+              <div class="mp-recent-empty" id="ov-recent-empty" hidden></div>
+              <p class="mp-recent-foot">这里只显示真实落盘或后端确认存在的备份；不含任何演示或规划中的数据。</p>
+            </section>
+            <section class="card mp-storage-card" aria-labelledby="ov-storage-title">
               <div class="card-head">
-                <div><h3>任务动态</h3><p class="card-sub">进行中与最近结束的任务</p></div>
-                <button class="btn ghost small" type="button" data-tab-link="tasks">查看任务<svg class="icon icon-sm" aria-hidden="true"><use href="#i-chevron"></use></svg></button>
-              </div>
-              <div id="ov-recent-tasks" class="ov-list"><p class="muted small">正在读取任务列表…</p></div>
-            </article>
-          </div>
-
-          <div class="ov-grid-main">
-            <article class="card ov-storage-card">
-              <div class="card-head">
-                <div><h3>存储空间</h3><p class="card-sub">当前备份目录与所在磁盘容量</p></div>
+                <h3 class="card-title" id="ov-storage-title">本机存储</h3>
                 <span class="badge" id="ov-root-badge">—</span>
               </div>
-              <div class="ov-root-path mono" id="ov-root-path" title="当前备份目录">—</div>
-              <div class="ov-cap">
-                <div class="ov-cap-head"><span>磁盘使用情况</span><strong id="ov-cap-percent">—</strong></div>
-                <div class="cap-bar ov-cap-bar" role="img" aria-label="磁盘使用率"><div class="cap-fill" id="ov-cap-fill"></div></div>
-                <div class="ov-cap-legend">
-                  <span>已用 <strong id="ov-cap-used">—</strong></span>
-                  <span>可用 <strong id="ov-cap-free">—</strong></span>
-                  <span>总计 <strong id="ov-cap-total">—</strong></span>
+              <div class="mp-storage-body">
+                <div class="mp-donut" id="ov-donut" role="img" aria-label="本机磁盘使用率">
+                  <svg viewBox="0 0 112 112" aria-hidden="true">
+                    <circle class="mp-donut-track" cx="56" cy="56" r="42"/>
+                    <circle class="mp-donut-fill" id="ov-cap-ring" cx="56" cy="56" r="42" stroke-dasharray="0 263.9"/>
+                  </svg>
+                  <div class="mp-donut-center"><b id="ov-cap-percent">—</b><span>磁盘已用</span></div>
                 </div>
+                <ul class="mp-legend">
+                  <li><i class="mp-lg-xiaomi"></i>小米备份<span class="mp-val" id="ov-legend-xiaomi">—</span></li>
+                  <li><i class="mp-lg-apple"></i>Apple 备份<span class="mp-val" id="ov-legend-apple">—</span></li>
+                  <li><i class="is-track"></i>可用空间<span class="mp-val" id="ov-legend-free">—</span></li>
+                </ul>
               </div>
-              <div class="ov-card-foot">
-                <button class="btn ghost small" type="button" data-tab-link="locations"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-drive"></use></svg>备份位置设置</button>
-                <button class="btn ghost small" type="button" data-tab-link="storage"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-server"></use></svg>目录与设备</button>
+              <div class="mp-cap-line"><span>已用 <strong id="ov-cap-used">—</strong></span><span>总计 <strong id="ov-cap-total">—</strong></span></div>
+              <div class="mp-storage-path"><span class="mp-meta-k">当前备份目录</span><span class="mono" id="ov-root-path" title="当前备份目录">—</span></div>
+              <div class="mp-storage-foot">
+                <span class="mp-task-icon" aria-hidden="true"><svg class="icon"><use href="#i-tasks"></use></svg></span>
+                <div class="mp-storage-foot-text"><b>任务动态</b><span id="ov-active-sub">读取中…</span></div>
+                <button class="link-btn" type="button" data-tab-link="tasks">查看任务<svg class="icon icon-sm" aria-hidden="true"><use href="#i-chevron"></use></svg></button>
               </div>
-            </article>
-            <article class="card ov-access-card">
-              <div class="card-head">
-                <div><h3>设备与访问</h3><p class="card-sub">名称、手机连接与浏览器访问方式</p></div>
-              </div>
-              <div class="ov-access-list">
-                <button class="ov-access-row" type="button" data-tab-link="settings">
-                  <span class="ov-access-icon" aria-hidden="true"><svg class="icon"><use href="#i-pencil"></use></svg></span>
-                  <span class="ov-access-copy"><span class="ov-access-label">设备名称</span><span class="ov-access-value" id="ov-device-name">—</span></span>
-                  <span class="ov-access-meta" id="ov-device-meta">修改</span>
-                  <svg class="icon icon-sm ov-access-chevron" aria-hidden="true"><use href="#i-chevron"></use></svg>
-                </button>
-                <button class="ov-access-row" type="button" data-tab-link="locations">
-                  <span class="ov-access-icon" aria-hidden="true"><svg class="icon"><use href="#i-drive"></use></svg></span>
-                  <span class="ov-access-copy"><span class="ov-access-label">备份位置</span><span class="ov-access-value mono" id="ov-location-path">—</span></span>
-                  <svg class="icon icon-sm ov-access-chevron" aria-hidden="true"><use href="#i-chevron"></use></svg>
-                </button>
-                <button class="ov-access-row" type="button" data-tab-link="settings">
-                  <span class="ov-access-icon" aria-hidden="true"><svg class="icon"><use href="#i-globe"></use></svg></span>
-                  <span class="ov-access-copy"><span class="ov-access-label">Web 服务 <span class="access-state" id="ov-web-state">—</span></span><span class="ov-access-value mono" id="ov-web-url">—</span></span>
-                  <svg class="icon icon-sm ov-access-chevron" aria-hidden="true"><use href="#i-chevron"></use></svg>
-                </button>
-                <button class="ov-access-row" type="button" data-tab-link="session">
-                  <span class="ov-access-icon" aria-hidden="true"><svg class="icon"><use href="#i-phone"></use></svg></span>
-                  <span class="ov-access-copy"><span class="ov-access-label">小米账号会话 <span class="access-state" id="ov-phone-state">—</span></span><span class="ov-access-value" id="ov-phone-detail">—</span></span>
-                  <svg class="icon icon-sm ov-access-chevron" aria-hidden="true"><use href="#i-chevron"></use></svg>
-                </button>
-              </div>
-            </article>
+            </section>
+          </div>
+          <p class="mp-view-disclaimer"><svg class="icon" aria-hidden="true"><use href="#i-info"></use></svg><span>概览只展示本机真实数据。Apple 备份需先由后端检测到可用备份服务；鸿蒙仍处于可行性评估阶段，不会显示为已接入设备。</span></p>
+        </div>
+      </section>
+
+      <!-- ====================== 全部设备 ====================== -->
+      <section class="panel" id="panel-devices" data-panel="devices" role="tabpanel" aria-label="全部设备">
+        <div class="mp-section-head mp-section-head--top">
+          <div class="mp-filter-row">
+            <span class="mp-filter-label" id="devices-filter-label">按平台筛选</span>
+            <div class="mp-seg" role="group" aria-labelledby="devices-filter-label">
+              <button type="button" class="mp-seg-btn" data-action="platform-filter" data-platform="all" aria-pressed="true">全部<span class="mp-n" data-platform-count="all">0</span></button>
+              <button type="button" class="mp-seg-btn" data-action="platform-filter" data-platform="apple" aria-pressed="false"><span class="mp-seg-dot mp-seg-dot--apple"></span>Apple<span class="mp-n" data-platform-count="apple">0</span></button>
+              <button type="button" class="mp-seg-btn" data-action="platform-filter" data-platform="xiaomi" aria-pressed="false"><span class="mp-seg-dot mp-seg-dot--xiaomi"></span>小米<span class="mp-n" data-platform-count="xiaomi">0</span></button>
+              <button type="button" class="mp-seg-btn" data-action="platform-filter" data-platform="harmony" aria-pressed="false"><span class="mp-seg-dot mp-seg-dot--harmony"></span>鸿蒙<span class="mp-n" data-platform-count="harmony">评估</span></button>
+            </div>
+          </div>
+          <span class="mp-filter-count" id="devices-filter-count">—</span>
+        </div>
+        <div class="mp-device-grid" id="devices-grid"></div>
+        <div class="mp-empty-state" id="devices-empty" hidden></div>
+        <div class="mp-add-strip">
+          <span class="mp-add-strip-icon" aria-hidden="true"><svg class="icon"><use href="#i-plus"></use></svg></span>
+          <div class="mp-add-strip-text"><b>接入另一台设备</b><span>小米通过登录与局域网备份；iPhone 通过 USB 连接本机；鸿蒙仍在评估接入路径。</span></div>
+          <div class="mp-add-strip-actions">
+            <button type="button" class="btn small" data-tab-link="session">小米登录</button>
+            <button type="button" class="btn small primary" data-tab-link="apple">Apple 备份</button>
           </div>
         </div>
+        <div class="mp-insight-grid" id="devices-insights"></div>
+        <p class="mp-view-disclaimer"><svg class="icon" aria-hidden="true"><use href="#i-info"></use></svg><span>设备与容量来自本机真实接口；鸿蒙接入仅为评估路线，不计入设备数量，也不会显示为真实设备。</span></p>
+      </section>
+
+      <!-- ====================== Apple 备份 ====================== -->
+      <section class="panel" id="panel-apple" data-panel="apple" role="tabpanel" aria-label="Apple 备份">
+        <div class="mp-banner mp-banner--apple">
+          <div class="mp-banner-copy">
+            <div class="mp-banner-eyebrow">APPLE IPHONE · 本机 USB 备份</div>
+            <h2>把 iPhone 的备份，带进同一个本机空间。</h2>
+            <p>使用本机 Apple 备份组件，为已连接的 iPhone 建立完整或增量备份，多台 iPhone 可分别发起任务；恢复、内容浏览与加密备份暂未开放。</p>
+            <div class="mp-banner-tags" id="apple-banner-tags"><span class="mp-btag"><i></i>状态检查中…</span></div>
+          </div>
+          <div class="mp-mode-panel" aria-hidden="true">
+            <div class="mp-mode-step"><span class="mp-mode-icon"><svg class="icon"><use href="#i-usb"></use></svg></span><div><b>完整备份</b><span>全量建立基线</span></div></div>
+            <span class="mp-mode-arrow"><svg class="icon"><use href="#i-chevron"></use></svg></span>
+            <div class="mp-mode-step mp-mode-step--wifi"><span class="mp-mode-icon"><svg class="icon"><use href="#i-history"></use></svg></span><div><b>增量备份</b><span>只传输变化内容</span></div></div>
+          </div>
+        </div>
+        <div id="apple-notice" class="notice notice-info" hidden></div>
+        <section class="card mp-tools-card" id="apple-tools-card" aria-labelledby="apple-tools-title">
+          <div class="card-head">
+            <div><h3 id="apple-tools-title">本机备份组件</h3><p class="card-sub">后端会检查 Apple 移动设备工具与驱动服务；任一缺失时不会允许发起备份</p></div>
+            <span class="mp-pill" id="apple-tools-pill">检查中</span>
+          </div>
+          <div id="apple-tools-body" class="mp-tools-body"><p class="muted small">正在读取 Apple 备份状态…</p></div>
+        </section>
+        <div class="mp-section-head">
+          <div class="mp-filter-row"><span class="mp-filter-label">iPhone 设备 <span class="mp-filter-total" id="apple-device-count">— 台</span></span></div>
+          <button class="btn small ghost" type="button" data-action="refresh-apple"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-refresh"></use></svg><span>刷新 Apple 状态</span></button>
+        </div>
+        <div class="mp-device-grid" id="apple-device-grid"></div>
+        <div class="mp-empty-state" id="apple-device-empty" hidden></div>
+        <section class="card mp-history-card" aria-labelledby="apple-history-title">
+          <div class="card-head">
+            <div><h3 id="apple-history-title">Apple 备份记录</h3><p class="card-sub">仅展示后端返回的真实 Apple 备份；空列表不会用演示数据填充</p></div>
+            <span class="mp-pill" id="apple-history-count">0 份</span>
+          </div>
+          <div id="apple-history-list" class="mp-history-list"></div>
+          <div class="mp-history-empty" id="apple-history-empty" hidden></div>
+        </section>
+        <section class="card mp-config-card" aria-labelledby="apple-config-title">
+          <div class="card-head"><div><h3 id="apple-config-title">加密、存储与能力边界</h3><p class="card-sub">按当前 MVP 的真实能力展示，未开放的能力不会提供可执行入口</p></div><span class="mp-pill mp-pill--neutral">MVP 边界</span></div>
+          <div class="mp-config-grid">
+            <div class="mp-setting-row">
+              <span class="mp-setting-icon"><svg class="icon"><use href="#i-lock"></use></svg></span>
+              <div class="mp-setting-text"><b>加密本地备份</b><span>MVP 暂不支持加密备份；当前只能生成未加密的本地备份。</span></div>
+              <button class="mp-switch" type="button" role="switch" aria-checked="false" aria-label="加密本地备份：MVP 暂不支持加密备份" title="MVP 暂不支持加密备份" disabled></button>
+            </div>
+            <div class="mp-setting-row">
+              <span class="mp-setting-icon"><svg class="icon"><use href="#i-server"></use></svg></span>
+              <div class="mp-setting-text"><b>Apple 备份根目录</b><span class="mono" id="apple-backup-root">—</span></div>
+            </div>
+            <div class="mp-setting-row">
+              <span class="mp-setting-icon"><svg class="icon"><use href="#i-restore"></use></svg></span>
+              <div class="mp-setting-text"><b>恢复到 iPhone</b><span>恢复能力仍在规划中，本版本不提供恢复入口。</span></div>
+              <button class="btn small" type="button" disabled title="恢复能力规划中">规划中</button>
+            </div>
+            <div class="mp-setting-row">
+              <span class="mp-setting-icon"><svg class="icon"><use href="#i-folder"></use></svg></span>
+              <div class="mp-setting-text"><b>内容浏览 / 导出</b><span>Apple 备份内容浏览与导出仍在规划中。</span></div>
+              <button class="btn small" type="button" disabled title="内容浏览规划中">规划中</button>
+            </div>
+          </div>
+          <div class="mp-readiness" id="apple-readiness"></div>
+        </section>
+        <p class="mp-view-disclaimer"><svg class="icon" aria-hidden="true"><use href="#i-info"></use></svg><span>Apple 备份能力取决于本机备份组件与驱动服务是否就绪，状态以后端 `/api/v1/apple/status` 为准；本页不会伪造设备、容量或备份历史，也不会在组件未就绪时发起备份。</span></p>
+      </section>
+
+      <!-- ====================== 鸿蒙接入评估 ====================== -->
+      <section class="panel" id="panel-harmony" data-panel="harmony" role="tabpanel" aria-label="鸿蒙接入评估">
+        <div class="mp-banner mp-banner--harmony">
+          <div class="mp-banner-copy">
+            <div class="mp-banner-eyebrow">HARMONYOS · 接入评估</div>
+            <h2>先接住照片与文件，再评估系统全量备份。</h2>
+            <p>鸿蒙的备份能力取决于 HDC 与系统授权的边界。先用低风险的文件导入交付确定价值，再决定是否投入系统级备份。</p>
+            <div class="mp-banner-tags">
+              <span class="mp-btag"><i></i>可行性评估</span>
+              <span class="mp-btag mp-btag--plain"><i></i>分阶段接入</span>
+              <span class="mp-btag mp-btag--warn"><i></i>能力待验证</span>
+            </div>
+          </div>
+          <div class="mp-phase-panel" aria-hidden="true">
+            <div class="mp-phase-step"><span class="mp-phase-no">01</span><div class="mp-phase-text"><b>照片与文件导入</b><span>用户可见数据 · 建议先做</span></div><span class="mp-phase-state">先行</span></div>
+            <div class="mp-phase-step mp-phase-step--second"><span class="mp-phase-no">02</span><div class="mp-phase-text"><b>系统全量备份</b><span>HDC 深度能力 + 系统授权</span></div><span class="mp-phase-state mp-phase-state--warn">需验证</span></div>
+          </div>
+        </div>
+        <div class="mp-paths-grid">
+          <article class="card mp-path-card mp-path-card--recommended">
+            <div class="mp-path-head">
+              <span class="pglyph pglyph--harmony" aria-hidden="true">鸿</span>
+              <div class="mp-path-heading"><div class="mp-path-kicker">路径 A</div><h3>照片与文件导入</h3></div>
+              <span class="mp-pill mp-pill--ok">建议先做</span>
+            </div>
+            <p class="mp-path-desc">通过 MTP / HDC 读取用户可见目录，将照片、视频与文档导入本机；不依赖系统级备份能力。</p>
+            <ul class="mp-path-list">
+              <li><svg class="icon" aria-hidden="true"><use href="#i-check"></use></svg><span>范围：DCIM、Pictures、Download 与用户选定文件夹</span></li>
+              <li><svg class="icon" aria-hidden="true"><use href="#i-check"></use></svg><span>价值：换机、扩容或清理空间前，先把照片安全落盘</span></li>
+              <li class="is-open"><svg class="icon" aria-hidden="true"><use href="#i-alert"></use></svg><span>待验证：HDC / MTP 在本机与目标系统版本上的可用性</span></li>
+            </ul>
+            <div class="mp-path-foot"><span class="mp-path-meta">规划中 · 低风险</span><span class="mp-pill mp-pill--amber">尚未实现</span></div>
+            <details class="mp-details">
+              <summary>查看导入流程（规划中，不会读取设备）</summary>
+              <div class="mp-details-body">
+                <ol class="mp-flow-list">
+                  <li class="mp-flow-item is-warn"><span class="mp-flow-no">1</span><div class="mp-flow-text"><b>连接与授权</b><span>使用 USB 数据线连接手机，选择文件传输模式，并在设备上确认 MTP / HDC 授权（待验证）。</span></div></li>
+                  <li class="mp-flow-item"><span class="mp-flow-no">2</span><div class="mp-flow-text"><b>选择导入范围</b><span>勾选相册、下载目录或自定义文件夹，并展示预计的文件数量与占用空间。</span></div></li>
+                  <li class="mp-flow-item"><span class="mp-flow-no">3</span><div class="mp-flow-text"><b>预览与去重</b><span>扫描文件清单，跳过本机已存在的内容，只导入新增或变化的文件。</span></div></li>
+                  <li class="mp-flow-item"><span class="mp-flow-no">4</span><div class="mp-flow-text"><b>导入与校验</b><span>写入本机备份目录，完成后展示导入报告与失败项。</span></div></li>
+                </ol>
+              </div>
+            </details>
+          </article>
+          <article class="card mp-path-card mp-path-card--assess">
+            <div class="mp-path-head">
+              <span class="pglyph pglyph--harmony" aria-hidden="true">鸿</span>
+              <div class="mp-path-heading"><div class="mp-path-kicker">路径 B</div><h3>系统全量备份</h3></div>
+              <span class="mp-pill mp-pill--amber">需评估</span>
+            </div>
+            <p class="mp-path-desc">尝试通过 HDC 深度能力与系统授权获取应用数据、系统设置等完整内容；技术可行性与授权边界尚未确认。</p>
+            <ul class="mp-path-list">
+              <li class="is-open"><svg class="icon" aria-hidden="true"><use href="#i-alert"></use></svg><span>待验证：应用数据是否可读取，备份范围是否可预期</span></li>
+              <li class="is-open"><svg class="icon" aria-hidden="true"><use href="#i-alert"></use></svg><span>待评估：是否支持增量，耗时与电量开销是否可接受</span></li>
+              <li class="is-open"><svg class="icon" aria-hidden="true"><use href="#i-alert"></use></svg><span>待验证：恢复链路能否在真实设备上完整闭环</span></li>
+            </ul>
+            <div class="mp-path-foot"><span class="mp-path-meta">评估中 · 中高不确定性</span><span class="mp-pill mp-pill--neutral">当前无 API</span></div>
+            <details class="mp-details">
+              <summary>查看可行性评估</summary>
+              <div class="mp-details-body">
+                <ul class="mp-assess-list">
+                  <li class="mp-assess-item"><svg class="icon" aria-hidden="true"><use href="#i-info"></use></svg><div><b>HDC 可用性</b><span>目标系统版本是否开放所需的 HDC 能力与授权？</span></div><span class="mp-assess-q">待验证</span></li>
+                  <li class="mp-assess-item"><svg class="icon" aria-hidden="true"><use href="#i-info"></use></svg><div><b>数据范围</b><span>应用数据、系统设置等能否完整导出，范围是否可预期？</span></div><span class="mp-assess-q">待验证</span></li>
+                  <li class="mp-assess-item"><svg class="icon" aria-hidden="true"><use href="#i-info"></use></svg><div><b>增量与性能</b><span>是否支持增量备份，耗时、电量与占用是否可以接受？</span></div><span class="mp-assess-q">待评估</span></li>
+                  <li class="mp-assess-item"><svg class="icon" aria-hidden="true"><use href="#i-info"></use></svg><div><b>恢复闭环</b><span>能否在真实设备上完成一次可验证的完整恢复？</span></div><span class="mp-assess-q">待验证</span></li>
+                </ul>
+              </div>
+            </details>
+          </article>
+        </div>
+        <section class="card mp-matrix-card" aria-labelledby="matrixTitle">
+          <div class="mp-matrix-head">
+            <div>
+              <h3 class="card-title" id="matrixTitle">三平台能力对照</h3>
+              <p class="card-sub">同一套备份工作台，不同的能力成熟度；Apple 列按后端实时状态更新。</p>
+            </div>
+            <div class="mp-matrix-legend" aria-label="状态图例">
+              <span><i></i>已支持</span><span><i class="mp-lg-plan"></i>规划中 / 未就绪</span><span><i class="mp-lg-eval"></i>需评估 / 待确认</span><span><i class="mp-lg-mint"></i>工具就绪</span>
+            </div>
+          </div>
+          <div class="mp-table-wrap">
+            <table class="mp-matrix">
+              <caption class="sr-only">小米、Apple 与鸿蒙的平台能力对照；Apple 状态为实时读取</caption>
+              <thead>
+                <tr>
+                  <th scope="col">能力 / 阶段</th>
+                  <th scope="col"><span class="mp-th-plat"><span class="pglyph pglyph--xiaomi pglyph--xs" aria-hidden="true">米</span>小米</span></th>
+                  <th scope="col"><span class="mp-th-plat"><span class="pglyph pglyph--apple pglyph--xs" aria-hidden="true">A</span>Apple</span></th>
+                  <th scope="col"><span class="mp-th-plat"><span class="pglyph pglyph--harmony pglyph--xs" aria-hidden="true">鸿</span>鸿蒙</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr><th scope="row">设备备份接入</th><td><span class="mp-cell mp-cell--ok"><i></i>已支持</span></td><td id="hm-apple-access"><span class="mp-cell mp-cell--muted"><i></i>待确认</span></td><td><span class="mp-cell mp-cell--eval"><i></i>需评估</span></td></tr>
+                <tr><th scope="row">照片与文件导入</th><td><span class="mp-cell mp-cell--ok"><i></i>已支持</span></td><td id="hm-apple-content"><span class="mp-cell mp-cell--plan"><i></i>规划中</span></td><td><span class="mp-cell mp-cell--mint"><i></i>建议先行 · 待验证</span></td></tr>
+                <tr><th scope="row">系统全量备份</th><td><span class="mp-cell mp-cell--ok"><i></i>已支持</span></td><td id="hm-apple-backup"><span class="mp-cell mp-cell--muted"><i></i>待确认</span></td><td><span class="mp-cell mp-cell--eval"><i></i>需评估</span></td></tr>
+                <tr><th scope="row">恢复与导出</th><td><span class="mp-cell mp-cell--ok"><i></i>已支持</span></td><td id="hm-apple-restore"><span class="mp-cell mp-cell--plan"><i></i>规划中</span></td><td><span class="mp-cell mp-cell--eval"><i></i>需评估</span></td></tr>
+                <tr><th scope="row">当前阶段</th><td><span class="mp-cell mp-cell--ok"><i></i>已支持</span></td><td id="hm-apple-stage"><span class="mp-cell mp-cell--muted"><i></i>待确认</span></td><td><span class="mp-cell mp-cell--muted"><i></i>可行性评估</span></td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="mp-matrix-foot"><svg class="icon" aria-hidden="true"><use href="#i-sparkle"></use></svg><span><b>建议推进顺序</b>　小米已支持 → 巩固统一入口；Apple 先让本地备份组件与驱动服务就绪，并补齐恢复与加密格式；鸿蒙先做文件导入，系统全量备份待关键问题有结论后再定。实际边界以工程验证结论为准。</span></p>
+        </section>
+        <p class="mp-view-disclaimer"><svg class="icon" aria-hidden="true"><use href="#i-info"></use></svg><span>鸿蒙接入目前处于可行性评估阶段，尚未实现，也没有对应的备份 API。本页展示的是建议路径与需要验证的问题，不构成能力承诺。</span></p>
       </section>
 
       <!-- ====================== 备份记录 ====================== -->

@@ -12,7 +12,12 @@ def public_device_id(identity):
 
 
 def connection_status(peers, now, wall_time, *, transfer_peers=None):
-    devices = []
+    # A phone can briefly own two transports (for example a reconnect from a
+    # new source port before the old KCP session reaches the idle timeout).
+    # The phone list is per device, not per transport: keep the freshest entry
+    # for each authenticated DID so one phone is never shown as two phones.
+    devices = {}
+    device_age = {}
     computers = set()
     peer_types = set()
     authenticating = False
@@ -35,21 +40,27 @@ def connection_status(peers, now, wall_time, *, transfer_peers=None):
             # Only the private listener snapshot needs the peer addresses.
             ip = getattr(peer.session, 'peer_ip', None)
             if transfer_peers is not None and ip and getattr(identity, 'did', None):
-                transfer_peers.setdefault(public_device_id(stable_identity), []).append(ip)
-            devices.append({
-                'id': public_device_id(stable_identity),
+                ips = transfer_peers.setdefault(public_device_id(stable_identity), [])
+                if ip not in ips:
+                    ips.append(ip)
+            identifier = public_device_id(stable_identity)
+            device = {
+                'id': identifier,
                 'name': '我的手机',
                 'authenticated': True,
                 'lastSeen': int(wall_time - age),
                 **{key:value for key,value in getattr(peer.session,'device_metadata',{}).items()
                    if key in {'model','marketName','osVersion'}},
-            })
+            }
+            if identifier not in devices or peer.last_seen > device_age[identifier]:
+                devices[identifier] = device
+                device_age[identifier] = peer.last_seen
         elif getattr(peer.session, 'peer_type', None) not in COMPUTER_TYPES:
             # A PC can spend several status polls in the handshake. Its hint
             # only suppresses the spinner; it cannot retire a saved device.
             authenticating = True
     return {'state': 'connected' if devices else 'authenticating' if authenticating else 'waiting',
-            'authenticated': bool(devices), 'devices': devices,
+            'authenticated': bool(devices), 'devices': list(devices.values()),
             # Type codes stay in the listener snapshot, not in UI or logs.
             **({'peerTypes': sorted(peer_types)} if peer_types else {}),
             **({'computerIds': sorted(computers)} if computers else {})}

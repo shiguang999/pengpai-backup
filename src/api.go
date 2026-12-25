@@ -84,6 +84,9 @@ func (a *App) routeAPI(w http.ResponseWriter, r *http.Request, sub string) {
 	if a.routeRestore(w, r, sub) {
 		return
 	}
+	if a.routeApple(w, r, sub) {
+		return
+	}
 	switch sub {
 	case "health":
 		a.handleHealth(w, r)
@@ -266,6 +269,8 @@ func (a *App) handleCapabilities(w http.ResponseWriter, r *http.Request) {
 			"webService":         true,
 			"networkDiagnostics": true,
 			"autoRecovery":       true,
+			"appleBackup":        true,
+			"platforms":          true,
 		},
 		"smb": a.smb.Info(),
 		"endpoints": []string{
@@ -286,6 +291,9 @@ func (a *App) handleCapabilities(w http.ResponseWriter, r *http.Request) {
 			"GET /api/v1/backup-locations", "POST /api/v1/backup-locations",
 			"POST /api/v1/backup-locations/pick-folder", "DELETE /api/v1/backup-locations/{id}",
 			"GET /api/v1/web-service", "PUT /api/v1/web-service",
+			"GET /api/v1/platforms",
+			"GET /api/v1/apple/status", "GET /api/v1/apple/backups",
+			"POST /api/v1/apple/devices/{udid}/backup",
 		},
 		"protocol": a.session.ProtocolInfo(),
 		"notes": []string{

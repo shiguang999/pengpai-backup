@@ -1,5 +1,11 @@
 # 多端备份（Apple / 小米 / 鸿蒙）产品设计、嵌入方案与可行性
 
+> **native.7 落地状态**：本文的多端概览/设备/Apple/鸿蒙评估设计已集成进真实 `src/web`
+> 应用；Apple **USB MVP 适配器已实现**（Go + 上游 idevicebackup2，多台 UDID、增量/
+> 完整备份、历史/进度/错误，尚待真机验收；不含加密/还原/内容浏览/Wi-Fi）；
+> 小米已支持多手机并发配置并可真机备份/恢复；鸿蒙仍只是评估页，文件导入未实现。
+> 安装/API/MVP 边界见 [docs/APPLE-BACKUP-SETUP.md](docs/APPLE-BACKUP-SETUP.md)。
+>
 > 本文配套 HTML 原型 [design/multiplatform-backup.html](design/multiplatform-backup.html)
 > 和技术分析 [docs/apple-backup-feasibility.md](docs/apple-backup-feasibility.md)、
 > [docs/harmony-backup-feasibility.md](docs/harmony-backup-feasibility.md)。

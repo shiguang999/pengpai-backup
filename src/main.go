@@ -201,6 +201,15 @@ func run(args []string, stdout, stderr io.Writer) int {
 		app.restore.AttachAutomation(app.automation)
 	}
 	defer app.restore.Shutdown()
+	// Apple (iPhone/iPad) USB backup adapter: uses upstream libimobiledevice
+	// tools when installed; missing tools/driver never prevent startup. Jobs
+	// are cancelled and waited for (bounded) on shutdown.
+	apple := NewAppleManager(storage, appLog)
+	if app.automation != nil {
+		apple.AttachAutomation(app.automation)
+	}
+	app.setAppleManager(apple)
+	defer apple.Shutdown(5 * time.Second)
 
 	// Startup self-checks (non-fatal, logged for diagnostics).
 	info := sess.ProtocolInfo()

@@ -163,6 +163,15 @@ $icon = Join-Path $NativeRoot 'pengpai.ico'
 if (Test-Path -LiteralPath $icon) { Copy-Item -LiteralPath $icon -Destination (Join-Path $appDir 'pengpai.ico') -Force }
 $checksums = Join-Path $NativeRoot 'checksums.json'
 if (Test-Path -LiteralPath $checksums) { Copy-Item -LiteralPath $checksums -Destination (Join-Path $appDir 'checksums.json') -Force }
+# Optional upstream Apple CLI tools populated by build\fetch-apple-tools.ps1.
+# They are not committed/redistributed by this repository; if present, include
+# them so the Apple adapter can run from the packaged app directory.
+$appleKit = Join-Path $NativeRoot 'apple-kit'
+$appleBackupTool = Join-Path $appleKit 'bin\idevicebackup2.exe'
+if (Test-Path -LiteralPath $appleBackupTool) {
+    Write-Host 'Staging optional Apple libimobiledevice tools...'
+    Copy-Tree $appleKit (Join-Path $appDir 'apple-kit')
+}
 # Native SMB helper (pure Go, Windows amd64), compiled from the vendored source
 # so a fresh clone needs no checked-in executable. The backend detects it next
 # to the main executable and starts it for phone backup storage.

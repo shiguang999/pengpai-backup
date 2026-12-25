@@ -14,7 +14,7 @@ import (
 
 const (
 	appName       = "guicang-win"
-	appVersion    = "1.1.36-native.6"
+	appVersion    = "1.1.36-native.7"
 	upstreamVer   = "1.1.36"
 	appPrefix     = "/app/pengpai-yueqihe/"
 	defaultListen = "127.0.0.1:8080"

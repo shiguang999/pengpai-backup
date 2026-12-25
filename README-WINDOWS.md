@@ -31,6 +31,26 @@ Go ELF**；`app.tgz` 只包含该二进制、Python 协议源码和内嵌前端�
 这不是原闭源核心的逐功能复刻。native.5 用私有副本目录实现 Windows 还原共享，
 不依赖原版 Linux FUSE；分片校验/合并、导出 ZIP/CSV、通知推送等仍未实现。
 
+## native.7 多端备份与多手机升级
+
+- **多端页面**：真实 UI 按已批准原型改造为多端工作台（多端概览、全部设备、Apple 备份、
+  鸿蒙接入评估），保留原 13 个小米/存储/策略/还原/设置页面。小米记录来自真实扫描/
+  状态；Apple 页面来自真实 `/api/v1/apple/status`；鸿蒙页只表达分阶段评估，不伪造数据。
+- **Apple USB MVP**：Go 后端新增 Apple 适配器，调用上游 `idevicebackup2` 等工具把每台
+  iPhone/iPad 备份到 `<备份位置>\apple\<UDID>\`。支持多台在线/离线设备、增量或完整
+  备份、任务进度/错误、备份大小/完整性。需要单独安装 Apple 设备服务/驱动和上游
+  libimobiledevice 工具；可用 `build\fetch-apple-tools.ps1` 获取固定版本/SHA 的可选
+  工具包（不提交 Git），或手工放到 `apple-kit\bin`。详见 `docs\APPLE-BACKUP-SETUP.md`
+  或仓库网页版。
+  **尚不含**加密备份/密码输入、还原到 iPhone、内容浏览/导出、Wi-Fi/RSD，且真机备份
+  仍待验收；状态 `tools_missing`/`driver_missing` 时界面会禁用并正确提示。
+- **多台小米手机**：协议并发上限由硬编码8提升为可配置（`PENGPAI_MAX_PHONES` 默认16、
+  `PENGPAI_MAX_STREAMS_PER_PEER`16、`PENGPAI_MAX_DFS_CHANNELS`32）；每台手机独立 DID/
+  备份根/通道/RPC，状态按设备去重。SMB 助手支持并发连接。没有真机同时两台备份的现场
+  验证记录，部署后建议实测。
+- **版本**：后端 `1.1.36-native.7`。升级到新包不会迁移/删除已有小米备份；首次使用 Apple
+  时备份根下才会创建 `apple\`。历史 native.6 安装可用新 ZIP 覆盖程序目录、保留数据。
+
 ## native.6 桌面版
 
 - **直接双击 EXE**：运行 `pengpai-desktop.exe`。窗口标题为「澎湃备份」，1280×840，

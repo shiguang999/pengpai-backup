@@ -1622,6 +1622,13 @@ func (a *Automation) reconcileTasksLocked(records []Record, now time.Time) bool 
 		if t.Kind != "backup" || t.RecordID == "" {
 			continue
 		}
+		// Apple backup tasks are owned by AppleManager and published through
+		// AddTask/UpsertTask/UpdateTask. The Xiaomi record reconciler must never
+		// rewrite their state, progress or title (RecordID namespaces differ,
+		// but keep the ownership rule explicit).
+		if t.Source == "apple" {
+			continue
+		}
 		if t.State == automationStateCancelled {
 			cancelledByRecord[t.RecordID] = true
 			continue

@@ -32,6 +32,7 @@ from device_metadata import device_metadata
 from network_addresses import read_lan_bindings
 from platform_compat import (O_NOFOLLOW, chmod, default_identity, default_state_root,
                              ensure_dir, install_exit_handler, replace_retry)
+from concurrency_limits import max_peers as configured_max_peers, max_streams_per_peer, MAX_MAX_PEERS
 
 KEEPALIVE_SECONDS = 20
 PEER_IDLE_SECONDS = 90
@@ -57,6 +58,8 @@ class NativeSession:
         self.key_cache=key_cache
         self.device_metadata={}
         self.trace=StorageTrace()
+        # Per-transport bound; each phone has its own independent allowance.
+        self.max_streams=max_streams_per_peer()
 
     def close(self):
         for channel in self.dfs_channels.values():
@@ -212,7 +215,7 @@ class NativeSession:
         for header in headers:
             stream=header.get("local_id",0)
             if stream not in self.logical:
-                if len(self.logical)>=8:raise UnsupportedFrame("Too many logical streams")
+                if len(self.logical)>=self.max_streams:raise UnsupportedFrame("Too many logical streams")
                 def make_bound_pair(did,device_type):
                     return self.make_account_pair(did,device_type,self.peer_short_id)
                 used={control.local_net_id for control in self.logical.values()}
@@ -327,7 +330,15 @@ def control_sockets(hosts,port):
     return sockets
 
 
-def serve(host,port,session_factory,event_path,*,duration=1800,max_peers=8,runtime_factory=None,listen_hosts=None,network_file=None,stop_file=None):
+def serve(host,port,session_factory,event_path,*,duration=1800,max_peers=None,runtime_factory=None,listen_hosts=None,network_file=None,stop_file=None):
+    # None means PENGPAI_MAX_PHONES/default 16; an explicit caller value is
+    # still bounded, so a bad CLI/backend argument cannot drop the cap.
+    if max_peers is None:
+        max_peers=configured_max_peers()
+    elif type(max_peers) is not int or max_peers<1:
+        raise ValueError('max_peers must be a positive integer')
+    else:
+        max_peers=min(max_peers,MAX_MAX_PEERS)
     event_path=Path(event_path)
     ensure_dir(event_path.parent,0o700)
     if event_path.is_symlink():raise ValueError("Event log must not be a symlink")

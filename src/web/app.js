@@ -66,12 +66,15 @@
 
   // Page chrome (topbar title + subtitle) and the default landing page.
   const PAGE_META = {
-    overview: ['概览', '本机备份与设备状态一览'],
-    records: ['备份记录', '按设备与时间浏览本机上的备份'],
+    overview: ['多端概览', '小米、Apple 与鸿蒙，一个本地备份空间'],
+    devices: ['全部设备', '按平台查看所有真实设备与备份状态'],
+    records: ['小米备份', '小米设备的备份记录；按设备与时间浏览本机上的备份'],
+    apple: ['Apple 备份', '通过本机 Apple 备份组件管理 iPhone 与真实备份记录'],
+    harmony: ['鸿蒙接入', '可行性评估：先做文件导入，再评估系统全量备份'],
     files: ['文件浏览', '只读查看备份目录中的文件'],
     trash: ['回收站', '被移除的备份记录可在此还原或彻底清除'],
-    retention: ['自动保留', '按份数保留最近的完整备份，旧备份移入回收站'],
-    tasks: ['任务', '备份、校验、清理与还原任务的进度与结果'],
+    retention: ['保留策略', '按份数保留最近的完整备份，旧备份移入回收站'],
+    tasks: ['备份任务', '备份、校验、清理与还原任务的进度与结果'],
     restore: ['跨设备还原', '通过只读共享把旧手机备份还原到新手机'],
     cloud: ['云设备', '管理小米账号下的云端存储设备记录'],
     locations: ['备份位置', '管理备份数据在本机的存放位置'],
@@ -104,6 +107,11 @@
     locationRestartPending: false, locationRestartAuto: false, locationRestartStartedAt: 0,
     locationRestartTimer: null, locationTargetPath: '',
     overviewRefreshing: false, overviewUpdatedAt: null, health: null, recordsError: null,
+    // Multi-platform integration state (all values are real API data or honest fallbacks).
+    platforms: null, platformsLoaded: false, platformsError: null,
+    apple: null, appleLoaded: false, appleLoading: false, appleError: null, appleBusy: {}, appleNextProbeAt: 0,
+    xiaomiDevices: null, xiaomiDevicesLoaded: false, xiaomiDevicesError: null,
+    platformFilter: 'all', pendingRecordDevice: null,
     tab: 'overview', filePath: '.', pending: null, sse: null, loading: {}, tickCount: 0
   };
 
@@ -325,13 +333,29 @@
       if (document.documentElement) document.documentElement.scrollTop = 0;
       if (document.body) document.body.scrollTop = 0;
     } catch (err) { /* non-fatal */ }
-    if (name === 'overview') { renderOverview(); refreshOverviewData(); }
+    if (name === 'overview') { renderOverview(); refreshOverviewData({ forceApple: true }); }
+    else if (name === 'devices') {
+      renderDevicesPage();
+      Promise.allSettled([loadPlatforms({ silent: true }), loadAppleStatus({ silent: true }), loadXiaomiDevices({ silent: true })]);
+    }
+    else if (name === 'apple') {
+      renderApplePage();
+      Promise.allSettled([loadAppleStatus({ silent: true }), loadTasks({ silent: true }), loadPlatforms({ silent: true })]);
+    }
+    else if (name === 'harmony') {
+      renderHarmonyMatrix();
+      Promise.allSettled([loadPlatforms({ silent: true }), loadAppleStatus({ silent: true })]);
+    }
     else if (name === 'storage') {
       applyStorageModeUi();
       if (!state.locationsLoaded && !state.locationsUnsupported) loadBackupLocations({ silent: true });
       loadStorage(); loadRecords();
     }
-    else if (name === 'records') loadRecords();
+    else if (name === 'records') {
+      const pendingDevice = state.pendingRecordDevice;
+      state.pendingRecordDevice = null;
+      loadRecords(pendingDevice !== null ? { device: pendingDevice } : undefined);
+    }
     else if (name === 'trash') loadTrash();
     else if (name === 'files') loadFiles(state.filePath);
     else if (name === 'session') refreshSession();
@@ -522,6 +546,7 @@
   }
   async function loadRecords(opts = {}) {
     const f = opts.ignoreFilters ? { device: '', kind: '', status: '' } : currentFilters();
+    if (opts.device !== undefined && opts.device !== null) f.device = String(opts.device);
     const params = new URLSearchParams();
     if (f.device) params.set('device', f.device);
     if (f.kind) params.set('kind', f.kind);
@@ -535,7 +560,7 @@
       // Populate device filter with all devices in the selected directory.
       const sel = $('#filter-device');
       if (sel && !opts.ignoreFilters) {
-        const prev = sel.value;
+        const prev = opts.device !== undefined && opts.device !== null ? String(opts.device) : sel.value;
         const options = ['<option value="">全部设备</option>'].concat(allDevices.map((d) => {
           const label = `${d.name || '未命名设备'} · ${d.id}（${d.recordCount}）`;
           return `<option value="${esc(d.directory)}">${esc(label)}</option>`;
@@ -737,6 +762,7 @@
     setPill('pill-session', tone, `小米会话：${label}`);
     renderSession(snap);
     renderOverviewIfVisible();
+    renderDevicesIfVisible();
   }
 
   function kvRow(key, value, plain) {
@@ -1728,6 +1754,8 @@
     } finally {
       if (reqId === state.tasksReqSeq) state.loading.tasks = false;
       updateNavBadges();
+      renderAppleIfVisible();
+      renderDevicesIfVisible();
     }
   }
   async function taskActionRequest(id, action) {
@@ -3062,11 +3090,992 @@
     exited: '协议进程已退出，请查看错误信息'
   };
 
+  // ================================================================ multi-platform hub
+  // The prototype's Apple/Harmony/Xiaomi cards are driven only by real APIs or
+  // honest static evaluation copy. Missing endpoints degrade defensively.
+  const MP_FALLBACK_PLATFORMS = [
+    { id: 'xiaomi', name: '小米', status: 'supported', capabilities: { backup: true, multipleDevices: true, restore: true, contentBrowse: true }, summary: '已支持' },
+    { id: 'apple', name: 'Apple', status: 'tools_missing', capabilities: { backup: false, multipleDevices: true, restore: false, contentBrowse: false, encryptedBackup: false }, summary: '本机 Apple 备份组件就绪后可备份' },
+    { id: 'harmony', name: '鸿蒙', status: 'evaluation', capabilities: { backup: false, multipleDevices: false, restore: false, contentBrowse: false, encryptedBackup: false }, summary: '可行性评估中' }
+  ];
+
+  function normalizePlatforms(raw) {
+    const list = Array.isArray(raw) ? raw : (raw && Array.isArray(raw.platforms) ? raw.platforms : null);
+    return MP_FALLBACK_PLATFORMS.map((fb) => {
+      const hit = list ? list.find((p) => p && String(p.id) === fb.id) : null;
+      const r = hit && typeof hit === 'object' ? hit : {};
+      return {
+        id: fb.id,
+        name: r.name ? String(r.name) : fb.name,
+        status: r.status ? String(r.status) : fb.status,
+        capabilities: Object.assign({}, fb.capabilities, (r.capabilities && typeof r.capabilities === 'object') ? r.capabilities : {}),
+        summary: r.summary ? String(r.summary) : fb.summary,
+        detail: r.detail ? String(r.detail) : ''
+      };
+    });
+  }
+  function applePlatformInfo() {
+    return (state.platforms || MP_FALLBACK_PLATFORMS).find((p) => p.id === 'apple') || MP_FALLBACK_PLATFORMS[1];
+  }
+  function appleCapability(name, fallback) {
+    const p = applePlatformInfo();
+    const v = p && p.capabilities ? p.capabilities[name] : undefined;
+    if (typeof v === 'boolean') return v;
+    return fallback === undefined ? false : fallback;
+  }
+  async function loadPlatforms() {
+    try {
+      const data = await api('platforms');
+      state.platforms = normalizePlatforms(data);
+      state.platformsError = null;
+    } catch (err) {
+      if (err.status === 401) return;
+      // 404 / legacy backend: fall back to the documented platform inference.
+      state.platformsError = isUnsupportedError(err) ? null : err;
+      state.platforms = normalizePlatforms(null);
+    }
+    state.platformsLoaded = true;
+    renderPlatformChrome();
+  }
+
+  function normalizeXiaomiDevices(data) {
+    const list = Array.isArray(data) ? data : (data && Array.isArray(data.devices) ? data.devices : null);
+    if (!list) return null;
+    return list.filter((d) => d && typeof d === 'object').map((d) => ({
+      id: d.id !== undefined && d.id !== null ? String(d.id) : '',
+      name: d.name ? String(d.name) : '未命名设备',
+      directory: d.directory ? String(d.directory) : '',
+      recordCount: asNumber(d.recordCount, 0),
+      completeCount: asNumber(d.completeCount, 0),
+      incompleteCount: asNumber(d.incompleteCount, 0),
+      totalBytes: asNumber(d.totalBytes, 0),
+      lastBackupAt: d.lastBackupAt || ''
+    }));
+  }
+  async function loadXiaomiDevices() {
+    try {
+      const data = await api('devices');
+      const norm = normalizeXiaomiDevices(data);
+      if (!norm) throw new Error('设备接口返回格式无法识别');
+      state.xiaomiDevices = norm;
+      state.xiaomiDevicesError = null;
+    } catch (err) {
+      if (err.status === 401) return;
+      state.xiaomiDevicesError = err;
+      // Keep null so xiaomiDeviceList() can fall back to records.devices.
+      state.xiaomiDevices = null;
+    }
+    state.xiaomiDevicesLoaded = true;
+    renderOverviewIfVisible();
+    renderDevicesIfVisible();
+  }
+  function xiaomiDeviceList() {
+    if (Array.isArray(state.xiaomiDevices)) return state.xiaomiDevices;
+    if (state.records && Array.isArray(state.records.devices)) return normalizeXiaomiDevices(state.records) || [];
+    return null;
+  }
+  function xiaomiStats() {
+    const xi = xiaomiDeviceList();
+    const rec = state.records;
+    const sum = rec && rec.summary ? rec.summary : null;
+    if (!xi) {
+      if (rec && Array.isArray(rec.devices)) {
+        return { loaded: true, count: rec.devices.length, bytes: sum ? asNumber(sum.totalBytes, 0) : 0, records: sum ? asNumber(sum.records, 0) : 0 };
+      }
+      return { loaded: false, count: 0, bytes: 0, records: 0 };
+    }
+    let bytes = xi.reduce((s, d) => s + asNumber(d.totalBytes, 0), 0);
+    let records = xi.reduce((s, d) => s + asNumber(d.recordCount, 0), 0);
+    if (sum) {
+      if (!bytes) bytes = asNumber(sum.totalBytes, 0);
+      if (!records) records = asNumber(sum.records, 0);
+    }
+    return { loaded: true, count: xi.length, bytes, records };
+  }
+  function appleStats() {
+    const m = state.apple;
+    if (!m) return { loaded: !!state.appleLoaded, count: 0, bytes: 0, records: 0, connected: 0 };
+    return {
+      loaded: true, count: m.devices.length, connected: m.connected.length, records: m.backups.length,
+      bytes: m.devices.reduce((s, d) => s + asNumber(d.totalBytes, 0), 0)
+    };
+  }
+
+  function appleKindLabel(kind) {
+    const s = String(kind === undefined || kind === null ? '' : kind).trim();
+    const low = s.toLowerCase();
+    if (low === 'ios-backup' || low === 'ios_backup' || low === 'ios') return 'iOS 备份';
+    if (low.includes('full') || s.includes('完整')) return '完整备份';
+    if (low.includes('incr') || low.includes('increment') || s.includes('增量')) return '增量备份';
+    return s || '备份';
+  }
+  function normalizeAppleBackup(raw, fallbackUdid, fallbackName) {
+    const b = raw && typeof raw === 'object' ? raw : {};
+    const files = asNumberOrNull(firstDefined(b.files, b.fileCount, b.filesCount));
+    return {
+      id: b.id !== undefined && b.id !== null ? String(b.id) : '',
+      udid: b.udid ? String(b.udid) : (b.UDID ? String(b.UDID) : (fallbackUdid || '')),
+      deviceName: b.deviceName ? String(b.deviceName) : (b.name ? String(b.name) : (fallbackName || 'iPhone')),
+      productType: b.productType ? String(b.productType) : '',
+      productVersion: b.productVersion ? String(b.productVersion) : '',
+      createdAt: firstDefined(b.createdAt, b.created_at, ''),
+      bytes: asNumber(firstDefined(b.bytes, b.sizeBytes, b.size, 0), 0),
+      files: files,
+      complete: b.complete === undefined || b.complete === null ? String(b.status || '').toLowerCase() !== 'incomplete' : !!b.complete,
+      kind: b.kind !== undefined && b.kind !== null ? String(b.kind) : ''
+    };
+  }
+  function normalizeAppleStatus(raw) {
+    const r = raw && typeof raw === 'object' ? raw : {};
+    const toolsRaw = r.tools && typeof r.tools === 'object' ? r.tools : {};
+    const missing = Array.isArray(toolsRaw.missing) ? toolsRaw.missing.map((x) => String(x)).filter(Boolean) : [];
+    const toolsFound = typeof toolsRaw.found === 'boolean' ? toolsRaw.found : (typeof r.toolsFound === 'boolean' ? r.toolsFound : null);
+    const rawStatus = r.status ? String(r.status) : '';
+    let available = null;
+    if (typeof r.available === 'boolean') available = r.available;
+    else if (toolsFound !== null) available = toolsFound && missing.length === 0 && r.toolsMissing !== true;
+    else if (rawStatus) available = rawStatus === 'ready' || rawStatus === 'available';
+    const connectedRaw = Array.isArray(r.connected) ? r.connected : [];
+    const devicesRaw = Array.isArray(r.devices) ? r.devices : [];
+    const backupsRaw = Array.isArray(r.backups) ? r.backups : [];
+    const map = new Map();
+    const udidOf = (d) => String(firstDefined(d && d.udid, d && d.UDID, d && d.deviceId, d && d.id, '') || '');
+    function ensure(d, fromConnected) {
+      if (!d || typeof d !== 'object') return null;
+      const udid = udidOf(d);
+      if (!udid) return null;
+      let dev = map.get(udid);
+      if (!dev) {
+        dev = { udid, name: '', productType: '', productVersion: '', connected: false, backupCount: 0, totalBytes: 0, lastBackupAt: '', backups: [], _nested: [] };
+        map.set(udid, dev);
+      }
+      if (fromConnected) dev.connected = true;
+      else if (typeof d.connected === 'boolean' && !dev.connected) dev.connected = d.connected;
+      if (d.name !== undefined && d.name !== null && String(d.name)) dev.name = String(d.name);
+      if (d.productType) dev.productType = String(d.productType);
+      if (d.productVersion) dev.productVersion = String(d.productVersion);
+      if (Array.isArray(d.backups)) dev._nested = d.backups.map((b) => normalizeAppleBackup(b, udid, String(d.name || '') || undefined));
+      if (d.backupCount !== undefined) dev.backupCount = asNumber(d.backupCount, dev.backupCount);
+      if (d.totalBytes !== undefined) dev.totalBytes = asNumber(d.totalBytes, dev.totalBytes);
+      if (d.lastBackupAt !== undefined && d.lastBackupAt !== null && d.lastBackupAt !== '') dev.lastBackupAt = d.lastBackupAt;
+      return dev;
+    }
+    connectedRaw.forEach((d) => ensure(d, true));
+    devicesRaw.forEach((d) => ensure(d, false));
+
+    // Collect backups from both the top-level list and per-device nested lists.
+    const all = new Map();
+    const keyOf = (b) => `${b.udid}|${typeof b.createdAt === 'object' ? JSON.stringify(b.createdAt) : b.createdAt}|${b.bytes}|${b.kind}`;
+    backupsRaw.forEach((b) => {
+      const n = normalizeAppleBackup(b, '', '');
+      if (!n.udid && n.deviceName) {
+        // Some payloads omit udid on backups; match by device name when unique.
+        const hits = Array.from(map.values()).filter((d) => d.name && d.name === n.deviceName);
+        if (hits.length === 1) n.udid = hits[0].udid;
+      }
+      if (!n.udid) return;
+      all.set(keyOf(n), n);
+    });
+    map.forEach((dev) => {
+      dev._nested.forEach((b) => {
+        if (!b.udid) b.udid = dev.udid;
+        if ((!b.deviceName || b.deviceName === 'iPhone') && dev.name) b.deviceName = dev.name;
+        if (!all.has(keyOf(b))) all.set(keyOf(b), b);
+      });
+    });
+    const allBackups = Array.from(all.values());
+    allBackups.forEach((b) => {
+      let dev = map.get(b.udid);
+      if (!dev) {
+        dev = { udid: b.udid, name: b.deviceName || 'iPhone', productType: b.productType || '', productVersion: b.productVersion || '', connected: false, backupCount: 0, totalBytes: 0, lastBackupAt: '', backups: [], _nested: [] };
+        map.set(b.udid, dev);
+      }
+      dev.backups.push(b);
+      if (!dev.name && b.deviceName) dev.name = b.deviceName;
+      if (!dev.productType && b.productType) dev.productType = b.productType;
+      if (!dev.productVersion && b.productVersion) dev.productVersion = b.productVersion;
+    });
+    const devices = Array.from(map.values()).map((dev) => {
+      dev.backups.sort((a, b) => timeValue(b.createdAt) - timeValue(a.createdAt));
+      if (!dev.name) dev.name = 'iPhone';
+      if (!dev.backupCount) dev.backupCount = dev.backups.length;
+      if (!dev.totalBytes) dev.totalBytes = dev.backups.reduce((s, b) => s + asNumber(b.bytes, 0), 0);
+      if (!dev.lastBackupAt && dev.backups.length) dev.lastBackupAt = dev.backups[0].createdAt;
+      delete dev._nested;
+      return dev;
+    }).sort((a, b) => (b.connected ? 1 : 0) - (a.connected ? 1 : 0) || String(a.name).localeCompare(String(b.name), 'zh-Hans-CN'));
+    allBackups.sort((a, b) => timeValue(b.createdAt) - timeValue(a.createdAt));
+    return {
+      available,
+      rawStatus,
+      tools: {
+        found: toolsFound !== null ? toolsFound : (available === true),
+        missing,
+        dir: toolsRaw.dir ? String(toolsRaw.dir) : (toolsRaw.path ? String(toolsRaw.path) : '')
+      },
+      backupRoot: r.backupRoot ? String(r.backupRoot) : '',
+      devices,
+      connected: devices.filter((d) => d.connected),
+      backups: allBackups,
+      message: r.message ? String(r.message) : '',
+      installHint: r.installHint ? String(r.installHint) : '',
+      installDocs: r.installDocs ? String(r.installDocs) : '',
+      driverError: r.driverError ? String(r.driverError) : '',
+      driver: r.driver ? String(r.driver) : '',
+      service: r.service ? String(r.service) : ''
+    };
+  }
+  async function loadAppleStatus(opts = {}) {
+    if (state.appleLoading && !opts.force) return;
+    state.appleLoading = true;
+    try {
+      const data = await api('apple/status');
+      state.apple = normalizeAppleStatus(data);
+      state.appleError = null;
+    } catch (err) {
+      if (err.status === 401) return;
+      state.appleError = err;
+      // 404/405/501 means this backend has no Apple adapter: never show stale ready data.
+      if (isUnsupportedError(err)) state.apple = null;
+    } finally {
+      state.appleLoading = false;
+      state.appleLoaded = true;
+      scheduleAppleProbe();
+      renderPlatformChrome();
+      renderOverviewIfVisible();
+      renderDevicesIfVisible();
+      renderAppleIfVisible();
+    }
+  }
+  // Status probes can take ~5s in driver_missing (idevice_id -l timeout), so
+  // automatic polling backs off for non-ready states and never overlaps.
+  function scheduleAppleProbe() {
+    const m = state.apple;
+    let ms = 10000;
+    if (!m) ms = 12000;
+    else if (appleStatusView().ready) ms = 5000;
+    else if (m.available === false) ms = 20000;
+    state.appleNextProbeAt = Date.now() + ms + (state.appleLoading ? 8000 : 0);
+  }
+  function applePollDue() { return !state.appleNextProbeAt || Date.now() >= state.appleNextProbeAt; }
+  function maybePollAppleStatus() {
+    if (state.appleLoading || !applePollDue()) return undefined;
+    return loadAppleStatus({ silent: true });
+  }
+  // The contract: Apple backup may start only when status === "ready" AND
+  // available === true. `capabilities.backup:true` merely says the adapter exists.
+  function appleToolsReady() { return appleStatusView().ready; }
+  // Generic non-ready rendering: tools_missing, driver_missing, usbmuxd/service
+  // missing, or any future `available:false` state all disable start and show
+  // the payload's message/installHint without pretending a backup can run.
+  function appleStatusView() {
+    const m = state.apple;
+    if (!m) {
+      if (!state.appleLoaded) return { ready: false, known: false, nonReady: false, text: '检查中', tone: 'neutral' };
+      return { ready: false, known: false, nonReady: false, text: '状态不可用', tone: 'coral' };
+    }
+    const rs = String(m.rawStatus || '').toLowerCase();
+    if (rs) {
+      if (rs === 'ready') {
+        if (m.available === false) return { ready: false, known: true, nonReady: true, text: '备份服务未就绪', tone: 'coral' };
+        return { ready: true, known: true, nonReady: false, text: '工具就绪', tone: 'ok' };
+      }
+      if (rs === 'tools_missing') return { ready: false, known: true, nonReady: true, text: '工具缺失', tone: 'coral' };
+      if (rs.includes('driver') || rs.includes('service') || rs.includes('usbmux') || rs.includes('daemon')) {
+        return { ready: false, known: true, nonReady: true, text: '驱动服务未就绪', tone: 'coral' };
+      }
+      if (m.available === false) return { ready: false, known: true, nonReady: true, text: '备份服务未就绪', tone: 'coral' };
+      // Unknown status string: never treat it as ready.
+      return { ready: false, known: false, nonReady: false, text: '状态待确认', tone: 'amber' };
+    }
+    // Older/partial payloads without a status field fall back to available/tool flags.
+    if (m.available === true) return { ready: true, known: true, nonReady: false, text: '工具就绪', tone: 'ok' };
+    if (m.available === null || m.available === undefined) return { ready: false, known: false, nonReady: false, text: '状态待确认', tone: 'amber' };
+    if (m.tools.found === false || m.tools.missing.length) {
+      return { ready: false, known: true, nonReady: true, text: '工具缺失', tone: 'coral' };
+    }
+    return { ready: false, known: true, nonReady: true, text: '备份服务未就绪', tone: 'coral' };
+  }
+  function appleActiveTasksFor(udid) {
+    const list = Array.isArray(state.tasks) ? state.tasks : [];
+    const id = String(udid || '');
+    return list.filter((t) => {
+      if (!t || !isTaskActive(t)) return false;
+      if (String(t.source || '').toLowerCase() !== 'apple') return false;
+      if (t.kind && String(t.kind) !== 'backup') return false;
+      return String(t.deviceId || '') === id || String(t.udid || '') === id || String(t.target || '') === id;
+    });
+  }
+
+  function mpEmptyHtml(iconName, title, text, actionsHtml) {
+    return `<span class="mp-empty-icon" aria-hidden="true">${icon(iconName || 'info')}</span><b>${esc(title)}</b><p>${esc(text)}</p>${actionsHtml ? `<div class="mp-empty-actions">${actionsHtml}</div>` : ''}`;
+  }
+  function renderPlatformChrome() {
+    const flag = $('#nav-apple-flag');
+    if (flag) {
+      const st = appleStatusView();
+      if (st.ready) { flag.textContent = '就绪'; flag.className = 'nav-flag nav-flag--ok'; }
+      else if (state.apple && st.known && st.nonReady) { flag.textContent = '未就绪'; flag.className = 'nav-flag nav-flag--plan'; }
+      else if (!state.appleLoaded) { flag.textContent = '检查中'; flag.className = 'nav-flag'; }
+      else { flag.textContent = '待确认'; flag.className = 'nav-flag nav-flag--eval'; }
+    }
+    renderHarmonyMatrix();
+  }
+  function mpCell(text, tone) {
+    return `<span class="mp-cell mp-cell--${tone}"><i></i>${esc(text)}</span>`;
+  }
+  function renderHarmonyMatrix() {
+    const access = $('#hm-apple-access');
+    if (!access) return;
+    const m = state.apple;
+    const ready = appleToolsReady();
+    const sv = appleStatusView();
+    let accessTone, accessText, backupTone, backupText, stageTone, stageText;
+    if (ready) {
+      accessTone = 'mint'; accessText = '工具就绪';
+      backupTone = 'mint'; backupText = '本地备份就绪';
+      stageTone = 'ok'; stageText = m && m.backups.length ? '已生成备份' : '待连接 iPhone';
+    } else if (m && sv.known && sv.nonReady) {
+      accessTone = 'plan'; accessText = '组件未就绪';
+      backupTone = 'plan'; backupText = '组件未就绪';
+      stageTone = 'plan'; stageText = '待部署 / 待修复';
+    } else if (state.appleError && !m) {
+      accessTone = 'eval'; accessText = '状态待确认';
+      backupTone = 'eval'; backupText = '状态待确认';
+      stageTone = 'eval'; stageText = '状态待确认';
+    } else {
+      accessTone = 'eval'; accessText = '检查中';
+      backupTone = 'eval'; backupText = '检查中';
+      stageTone = 'muted'; stageText = '检查中';
+    }
+    access.innerHTML = mpCell(accessText, accessTone);
+    const backupEl = $('#hm-apple-backup'); if (backupEl) backupEl.innerHTML = mpCell(backupText, backupTone);
+    const contentEl = $('#hm-apple-content'); if (contentEl) contentEl.innerHTML = appleCapability('contentBrowse', false) ? mpCell('已支持', 'ok') : mpCell('规划中', 'plan');
+    const restoreEl = $('#hm-apple-restore'); if (restoreEl) restoreEl.innerHTML = appleCapability('restore', false) ? mpCell('已支持', 'ok') : mpCell('规划中', 'plan');
+    const stageEl = $('#hm-apple-stage'); if (stageEl) stageEl.innerHTML = mpCell(stageText, stageTone);
+  }
+
+  // ---------------------------------------------------------------- device cards
+  function latestXiaomiRecordFor(d) {
+    const recs = state.records && Array.isArray(state.records.records) ? state.records.records : [];
+    let best = null;
+    recs.forEach((r) => {
+      if (!r) return;
+      const match = (d.directory && String(r.deviceDirectory || '') === d.directory) || (d.id && String(r.deviceId || '') === d.id);
+      if (!match) return;
+      if (!best || timeValue(r.createdAt) > timeValue(best.createdAt)) best = r;
+    });
+    return best;
+  }
+  function xiaomiCardHtml(d) {
+    const name = esc(d.name || '未命名设备');
+    const snap = state.session;
+    const serviceOnline = !!(snap && snap.state === 'published');
+    let tone = 'neutral';
+    let pill = d.recordCount > 0 ? '已备份' : '已支持';
+    if (serviceOnline) { tone = 'ok'; pill = '服务在线'; }
+    else if (d.recordCount > 0) tone = 'mint';
+    const latest = latestXiaomiRecordFor(d);
+    let note = '尚未备份；完成首次备份后可在此查看最近记录';
+    if (latest) note = `最近一次${latest.kindLabel || (latest.kind === 'app' ? '应用备份' : '全部备份')} · ${fmtBytes(latest.sizeBytes)}${latest.complete === false ? ' · 未完成' : ''}`;
+    else if (d.recordCount > 0) note = `已有 ${d.recordCount} 条备份记录`;
+    else if (serviceOnline) note = '小米服务已发布 · 等待手机发现并开始备份';
+    const foot = d.recordCount > 0 ? `已守护 ${fmtBytes(d.totalBytes)} · ${d.recordCount} 条记录` : (serviceOnline ? '小米服务在线，等待首次备份' : '尚无备份记录');
+    return `<article class="mp-device-card" data-platform="xiaomi" data-device="${esc(d.id)}">
+      <div class="mp-device-head">
+        <span class="pglyph pglyph--xiaomi" aria-hidden="true">米</span>
+        <div class="mp-device-id">
+          <span class="mp-device-name" title="${name}">${name}</span>
+          <div class="mp-device-sub" title="小米 · ID ${esc(d.id)}">小米 · 已支持${d.id ? ` · ID ${esc(d.id)}` : ''}</div>
+        </div>
+        <span class="mp-pill mp-pill--${tone}">${serviceOnline ? '<i></i>' : ''}${pill}</span>
+      </div>
+      <div class="mp-device-meta">
+        <div><span class="mp-meta-k">上次备份</span><span class="mp-meta-v${d.lastBackupAt ? '' : ' is-muted'}">${esc(d.lastBackupAt ? fmtListTime(d.lastBackupAt) : '尚无记录')}</span></div>
+        <div><span class="mp-meta-k">已用空间</span><span class="mp-meta-v${d.totalBytes > 0 ? '' : ' is-muted'}">${d.totalBytes > 0 ? esc(fmtBytes(d.totalBytes)) : '—'}</span></div>
+      </div>
+      <div class="mp-device-note">${icon('history')}<span title="${esc(note)}">${esc(note)}</span></div>
+      <div class="mp-device-foot">
+        <span class="mp-state-text">${esc(foot)}</span>
+        <button class="link-btn" type="button" data-action="open-xiaomi-records" data-directory="${esc(d.directory)}" title="在小米备份中按此设备筛选">查看备份记录${icon('arrow-right')}</button>
+      </div>
+    </article>`;
+  }
+  function appleNoteFor(d) {
+    const st = appleStatusView();
+    const active = appleActiveTasksFor(d.udid);
+    if (active.length) return `备份任务进行中：${taskStateLabel(active[0])}`;
+    if (!st.ready) return st.nonReady ? '备份服务未就绪 · 查看安装与驱动提示' : '备份状态待确认 · 请刷新';
+    if (d.connected) return 'USB 已连接，可在 Apple 备份中开始完整或增量备份';
+    if (d.backups.length) return '设备离线 · 历史备份仍可查看';
+    return 'USB 连接并信任后可开始备份';
+  }
+  function appleSummaryCardHtml(d) {
+    const name = esc(d.name || 'iPhone');
+    const st = appleStatusView();
+    let tone = 'neutral';
+    let pill = '离线';
+    if (d.connected) {
+      if (st.ready) { tone = 'ok'; pill = 'USB 已连接'; }
+      else if (st.known && st.nonReady) { tone = 'coral'; pill = '服务未就绪'; }
+      else { tone = 'neutral'; pill = '状态待确认'; }
+    }
+    const active = appleActiveTasksFor(d.udid);
+    if (active.length) { tone = 'amber'; pill = '备份中'; }
+    const sub = `Apple · ${esc(d.productType || 'iPhone')}${d.productVersion ? ` · iOS ${esc(d.productVersion)}` : ''}`;
+    const note = appleNoteFor(d);
+    return `<article class="mp-device-card" data-platform="apple" data-device="${esc(d.udid)}">
+      <div class="mp-device-head">
+        <span class="pglyph pglyph--apple" aria-hidden="true">A</span>
+        <div class="mp-device-id">
+          <span class="mp-device-name" title="${name}">${name}</span>
+          <div class="mp-device-sub" title="${sub}">${sub}</div>
+        </div>
+        <span class="mp-pill mp-pill--${tone}">${d.connected && st.ready ? '<i></i>' : ''}${pill}</span>
+      </div>
+      <div class="mp-device-meta">
+        <div><span class="mp-meta-k">上次备份</span><span class="mp-meta-v${d.lastBackupAt ? '' : ' is-muted'}">${esc(d.lastBackupAt ? fmtListTime(d.lastBackupAt) : '尚无记录')}</span></div>
+        <div><span class="mp-meta-k">已用空间</span><span class="mp-meta-v${d.totalBytes > 0 ? '' : ' is-muted'}">${d.totalBytes > 0 ? esc(fmtBytes(d.totalBytes)) : '—'}</span></div>
+      </div>
+      <div class="mp-device-note">${icon('history')}<span title="${esc(note)}">${esc(note)}</span></div>
+      <div class="mp-device-foot">
+        <span class="mp-state-text">${esc(`${fmtBytes(d.totalBytes)} · ${d.backupCount} 份备份`)}</span>
+        <button class="link-btn" type="button" data-tab-link="apple">查看 Apple 备份${icon('arrow-right')}</button>
+      </div>
+    </article>`;
+  }
+  function harmonyEvalCardHtml() {
+    return `<article class="mp-device-card mp-device-card--eval" data-platform="harmony" data-device="harmony-evaluation">
+      <div class="mp-device-head">
+        <span class="pglyph pglyph--harmony" aria-hidden="true">鸿</span>
+        <div class="mp-device-id">
+          <span class="mp-device-name">鸿蒙设备接入</span>
+          <div class="mp-device-sub">HarmonyOS · 分阶段可行性评估</div>
+        </div>
+        <span class="mp-pill mp-pill--neutral">评估中</span>
+      </div>
+      <div class="mp-device-meta">
+        <div><span class="mp-meta-k">建议路径</span><span class="mp-meta-v">文件导入先行</span></div>
+        <div><span class="mp-meta-k">系统全量备份</span><span class="mp-meta-v is-muted">待评估</span></div>
+      </div>
+      <div class="mp-device-note">${icon('info')}<span title="鸿蒙接入尚未实现；此卡片仅说明评估路径，不是真实设备。">尚未接入 · 本卡片仅说明评估路径，不是真实设备</span></div>
+      <div class="mp-device-foot">
+        <span class="mp-state-text">当前没有鸿蒙备份能力 · 不计入设备数量</span>
+        <button class="link-btn" type="button" data-tab-link="harmony">查看评估${icon('arrow-right')}</button>
+      </div>
+    </article>`;
+  }
+  function deviceCardsHtml(filter) {
+    const f = filter || state.platformFilter || 'all';
+    if (f === 'harmony') return harmonyEvalCardHtml();
+    const cards = [];
+    if (f === 'all' || f === 'xiaomi') {
+      const xi = xiaomiDeviceList() || [];
+      xi.forEach((d) => cards.push(xiaomiCardHtml(d)));
+    }
+    if (f === 'all' || f === 'apple') {
+      const ap = state.apple && Array.isArray(state.apple.devices) ? state.apple.devices : [];
+      ap.forEach((d) => cards.push(appleSummaryCardHtml(d)));
+    }
+    return cards.join('');
+  }
+  function renderPlatformFilterChrome() {
+    const xi = xiaomiDeviceList() || [];
+    const ap = state.apple && Array.isArray(state.apple.devices) ? state.apple.devices : [];
+    const counts = { all: xi.length + ap.length, apple: ap.length, xiaomi: xi.length };
+    $$('[data-platform-count]').forEach((el) => {
+      const k = el.dataset.platformCount;
+      el.textContent = k === 'harmony' ? '评估' : String(counts[k] || 0);
+    });
+    $$('.mp-seg-btn[data-platform]').forEach((btn) => btn.setAttribute('aria-pressed', btn.dataset.platform === state.platformFilter ? 'true' : 'false'));
+    setText('ov-device-total', `${counts.all} 台`);
+    const appleCountEl = $('#apple-device-count');
+    if (appleCountEl) appleCountEl.textContent = state.appleLoaded ? `${state.apple ? ap.length : 0} 台` : '— 台';
+    const dc = $('#devices-filter-count');
+    if (dc) {
+      if (state.platformFilter === 'harmony') dc.textContent = '鸿蒙接入评估中 · 不计入设备';
+      else {
+        const shown = state.platformFilter === 'all' ? counts.all : (counts[state.platformFilter] || 0);
+        dc.textContent = `显示 ${shown} / ${counts.all} 台`;
+      }
+    }
+  }
+  function platformEmptyHtml(filter) {
+    const f = filter || 'all';
+    if (f === 'harmony') {
+      return mpEmptyHtml('sparkle', '鸿蒙接入仍在评估中', '当前没有鸿蒙设备接入或备份 API。可以先查看两条接入路径、待验证问题与能力对照。', '<button type="button" class="btn small primary" data-tab-link="harmony">查看鸿蒙接入评估</button>');
+    }
+    if (f === 'apple') {
+      if (!state.appleLoaded) return mpEmptyHtml('phone', '正在读取 Apple 设备…', '正在向本机后端查询 Apple 备份状态。', '');
+      if (!state.apple) {
+        return mpEmptyHtml('alert', '无法读取 Apple 状态', state.appleError ? (isUnsupportedError(state.appleError) ? '此版本后端尚未提供 Apple 备份状态接口。' : `读取 Apple 状态失败：${state.appleError.message}`) : '暂时没有可用的 Apple 状态。', '<button type="button" class="btn small primary" data-tab-link="apple">打开 Apple 备份</button>');
+      }
+      const st = appleStatusView();
+      if (!st.ready) {
+        return mpEmptyHtml('alert', `Apple ${st.text}`, '当前不会发起 Apple 备份。请前往 Apple 备份页面查看组件与驱动服务的安装/修复提示。', '<button type="button" class="btn small primary" data-tab-link="apple">查看状态与安装指引</button>');
+      }
+      return mpEmptyHtml('usb', '尚未发现 iPhone', '请用 USB 数据线连接 iPhone，在手机上点按「信任此电脑」并保持解锁，然后刷新。已保存的离线设备备份仍会显示。', '<button type="button" class="btn small primary" data-tab-link="apple">打开 Apple 备份</button>');
+    }
+    if (f === 'xiaomi') {
+      if (!xiaomiStats().loaded) return mpEmptyHtml('phone', '正在读取小米设备…', '正在读取本机小米设备列表与备份记录。', '');
+      return mpEmptyHtml('archive', '尚无小米设备记录', '完成小米首次备份后，这里会按设备分别展示。也可以前往小米登录页查看会话与扫码。', '<button type="button" class="btn small primary" data-tab-link="session">前往小米登录</button><button type="button" class="btn small" data-tab-link="records">查看小米备份</button>');
+    }
+    if (!xiaomiStats().loaded && !state.appleLoaded) return mpEmptyHtml('devices', '正在读取设备…', '正在读取本机小米与 Apple 设备状态。', '');
+    return mpEmptyHtml('devices', '还没有真实设备', '小米完成首次备份或通过 USB 连接 iPhone 后，设备会按平台出现在这里。鸿蒙仍在评估中，不计入设备数量。', '<button type="button" class="btn small primary" data-tab-link="apple">查看 Apple 备份</button><button type="button" class="btn small" data-tab-link="session">小米登录</button><button type="button" class="btn small" data-tab-link="harmony">查看鸿蒙评估</button>');
+  }
+
+  // ---------------------------------------------------------------- overview (multi-platform)
+  function renderOverviewDevices() {
+    const grid = $('#ov-device-grid');
+    if (!grid) return;
+    renderPlatformFilterChrome();
+    const html = deviceCardsHtml(state.platformFilter);
+    grid.innerHTML = html;
+    grid.hidden = !html;
+    const empty = $('#ov-device-empty');
+    if (empty) {
+      empty.hidden = !!html;
+      if (!html) empty.innerHTML = platformEmptyHtml(state.platformFilter);
+    }
+  }
+  function renderRecentOverview() {
+    const el = $('#ov-recent-records');
+    if (!el) return;
+    const items = [];
+    if (state.records && Array.isArray(state.records.records)) {
+      state.records.records.forEach((r) => {
+        if (!r) return;
+        const dev = esc(r.deviceName || '未命名设备');
+        const kind = esc(r.kindLabel || (r.kind === 'app' ? '应用备份' : '全部备份'));
+        const recName = esc(r.name || r.relPath || '');
+        const ok = r.complete !== false;
+        items.push({
+          time: timeValue(r.createdAt),
+          html: `<button class="mp-recent-row" type="button" data-action="browse-record" data-path="${esc(r.relPath || '.')}" title="浏览 ${recName} 的文件">
+            <span class="mp-recent-main"><span class="pglyph pglyph--xiaomi pglyph--sm" aria-hidden="true">米</span><span class="mp-recent-text"><span class="mp-recent-name">${dev}</span><span class="mp-recent-sub">${kind} · ${recName}</span></span></span>
+            <span class="mp-recent-size">${esc(fmtBytes(r.sizeBytes))}</span>
+            <span class="mp-recent-time">${esc(fmtListTime(r.createdAt))}</span>
+            <span class="mp-pill ${ok ? 'mp-pill--ok' : 'mp-pill--amber'} mp-recent-pill">${ok ? '完整' : '未完成'}</span>
+          </button>`
+        });
+      });
+    }
+    if (state.apple && Array.isArray(state.apple.backups)) {
+      state.apple.backups.forEach((b) => {
+        const dev = esc(b.deviceName || 'iPhone');
+        const kind = esc(appleKindLabel(b.kind));
+        const ok = b.complete !== false;
+        items.push({
+          time: timeValue(b.createdAt),
+          html: `<button class="mp-recent-row" type="button" data-tab-link="apple" title="查看 Apple 备份">
+            <span class="mp-recent-main"><span class="pglyph pglyph--apple pglyph--sm" aria-hidden="true">A</span><span class="mp-recent-text"><span class="mp-recent-name">${dev}</span><span class="mp-recent-sub">${kind} · Apple 备份</span></span></span>
+            <span class="mp-recent-size">${esc(fmtBytes(b.bytes))}</span>
+            <span class="mp-recent-time">${esc(fmtListTime(b.createdAt))}</span>
+            <span class="mp-pill ${ok ? 'mp-pill--ok' : 'mp-pill--amber'} mp-recent-pill">${ok ? '完整' : '未完成'}</span>
+          </button>`
+        });
+      });
+    }
+    items.sort((a, b) => b.time - a.time);
+    const list = items.slice(0, 6);
+    const empty = $('#ov-recent-empty');
+    if (!list.length) {
+      el.innerHTML = '';
+      if (empty) {
+        empty.hidden = false;
+        empty.textContent = (state.recordsError || state.appleError) ? '暂时无法读取全部备份记录；请稍后刷新。' : ((state.records || state.apple) ? '还没有备份记录。完成小米备份或 Apple 首次备份后，最近的记录会出现在这里。' : '正在读取备份记录…');
+      }
+      return;
+    }
+    if (empty) empty.hidden = true;
+    el.innerHTML = list.map((x) => x.html).join('');
+  }
+  function renderStorageOverview() {
+    const sto = state.storage;
+    const xi = xiaomiStats();
+    const ap = appleStats();
+    const cap = (sto && sto.capacity) || {};
+    const totalCap = asNumber(cap.totalBytes, 0), freeCap = asNumber(cap.freeBytes, 0), usedCap = asNumber(cap.usedBytes, 0);
+    const hasCap = totalCap > 0;
+    const pct = hasCap ? Math.max(0, Math.min(100, (usedCap / totalCap) * 100)) : 0;
+    setText('ov-cap-percent', hasCap ? `${pct.toFixed(0)}%` : '—');
+    setText('ov-cap-used', hasCap ? fmtBytes(usedCap) : '—');
+    setText('ov-cap-total', hasCap ? fmtBytes(totalCap) : '—');
+    setText('ov-legend-xiaomi', xi.loaded ? fmtBytes(xi.bytes) : '—');
+    setText('ov-legend-apple', ap.loaded || state.appleLoaded ? fmtBytes(ap.bytes) : '—');
+    setText('ov-legend-free', hasCap ? fmtBytes(freeCap) : '—');
+    const ring = $('#ov-cap-ring');
+    if (ring) {
+      const circ = 2 * Math.PI * 42;
+      ring.setAttribute('stroke-dasharray', `${(pct / 100 * circ).toFixed(1)} ${circ.toFixed(1)}`);
+    }
+    const donut = $('#ov-donut');
+    if (donut) donut.setAttribute('aria-label', hasCap ? `本机磁盘已用 ${pct.toFixed(1)}%` : '本机磁盘使用率不可用');
+
+    let rootPath = '';
+    let rootBadge = '—';
+    let rootBadgeCls = 'badge';
+    if (sto) {
+      const locActive = state.locations && state.locations.currentActive ? state.locations.currentActive : '';
+      rootPath = sto.selectedPath || locActive || (state.prefs && state.prefs.backupRootCurrent) || '';
+      if (sto.selected && sto.selectedExists) { rootBadge = '使用中'; rootBadgeCls = 'badge ok'; }
+      else if (sto.selected) { rootBadge = '目录不可用'; rootBadgeCls = 'badge bad'; }
+      else { rootBadge = '未选择'; rootBadgeCls = 'badge warn'; rootPath = rootPath || sto.shareDir || ''; }
+      if (!rootPath) rootPath = sto.shareDir || '尚未选择备份目录';
+    } else if (state.storage === null && state.storageError) rootPath = '读取中…';
+    setText('ov-root-path', rootPath || (state.locationsUnsupported ? '—' : '读取中…'));
+    const badgeEl = $('#ov-root-badge');
+    if (badgeEl) { badgeEl.textContent = rootBadge; badgeEl.className = rootBadgeCls; }
+  }
+  function renderOverview() {
+    if (!document.getElementById('panel-overview')) return;
+    const xi = xiaomiStats();
+    const ap = appleStats();
+    const rec = state.records;
+    const tasks = Array.isArray(state.tasks) ? state.tasks : null;
+    const active = tasks ? tasks.filter(isTaskActive) : [];
+    const totalRecords = (xi.loaded || ap.loaded) ? (xi.records + ap.records) : null;
+    const totalDevices = (xi.loaded || ap.loaded) ? (xi.count + ap.count) : null;
+    setText('ov-records', totalRecords === null ? '—' : String(totalRecords));
+    setText('ov-devices', totalDevices === null ? '—' : String(totalDevices));
+    setText('ov-active-tasks', tasks ? String(active.length) : '—');
+    let activeSub = '读取中…';
+    if (tasks) {
+      if (active.length) {
+        const latest = active.slice().sort((a, b) => timeValue(b.createdAt) - timeValue(a.createdAt))[0];
+        activeSub = `${taskKindLabel(latest)} · ${taskStateLabel(latest)}${active.length > 1 ? ` 等 ${active.length} 项` : ''}`;
+      } else if (state.tasksError) activeSub = '任务信息暂不可用';
+      else activeSub = tasks.length ? `历史任务 ${tasks.length} 条 · 当前空闲` : '当前没有任务记录';
+    } else if (state.tasksError) activeSub = '任务信息暂不可用';
+    setText('ov-active-sub', activeSub);
+
+    const recLoaded = !!(rec || state.recordsError);
+    const parts = [];
+    if (totalRecords !== null) {
+      parts.push(totalRecords > 0 ? `已守护 ${totalRecords} 条备份记录、合计 ${fmtBytes(xi.bytes + ap.bytes)}` : '已守护 0 条备份记录');
+    }
+    if (xi.loaded || ap.loaded) {
+      const devParts = [];
+      if (xi.loaded) devParts.push(`小米 ${xi.count} 台`);
+      if (ap.loaded) devParts.push(`Apple ${ap.count} 台`);
+      if (devParts.length) parts.push(devParts.join('、'));
+    }
+    let summary = parts.length ? parts.join('；') + '。' : '正在读取本机备份状态…';
+    if (totalRecords === 0 && (xi.loaded || ap.loaded)) summary += '还没有收到备份，完成首次备份后可在这里查看。';
+    if (state.recordsError) summary = '暂时无法读取小米备份记录，请稍后刷新或检查本机后台服务；Apple 状态仍会独立读取。';
+    else if (state.apple && appleStatusView().nonReady) {
+      const st = appleStatusView();
+      summary += ` Apple ${st.text}${state.apple.message ? `：${state.apple.message}` : '，请前往 Apple 备份查看安装与驱动提示。'}`;
+    }
+    if (active.length) summary += ` 当前有 ${active.length} 项任务进行中。`;
+    setText('ov-summary-line', summary);
+
+    const apSt = appleStatusView();
+    let appleSub = '状态检查中';
+    if (state.appleLoaded) {
+      if (!state.apple) appleSub = '状态不可用';
+      else if (apSt.ready) appleSub = ap.connected ? `工具就绪 · ${ap.connected} 台已连接` : '工具就绪 · 待连接 iPhone';
+      else appleSub = apSt.nonReady ? `${apSt.text} · 暂不能备份` : '状态待确认';
+    }
+    setText('ov-hero-apple-sub', appleSub);
+    setText('ov-hero-xiaomi-sub', `已支持${xi.loaded ? ` · ${xi.count} 台` : ''}`);
+
+    renderPlatformChrome();
+    renderOverviewDevices();
+    renderRecentOverview();
+    renderStorageOverview();
+  }
+  function renderDevicesInsights() {
+    const el = $('#devices-insights');
+    if (!el) return;
+    const xi = xiaomiStats();
+    const ap = appleStats();
+    const st = appleStatusView();
+    let appleTitle = 'Apple · 状态检查中';
+    let appleText = '正在读取 Apple 备份状态';
+    let appleTone = 'eval';
+    let appleIcon = 'usb';
+    if (state.appleLoaded) {
+      if (!state.apple) { appleTitle = 'Apple · 状态不可用'; appleText = '无法读取 Apple 状态接口'; appleTone = 'eval'; }
+      else if (st.ready) {
+        appleTitle = 'Apple · 工具就绪';
+        appleTone = 'plan';
+        appleIcon = 'check';
+        appleText = ap.count ? `${ap.count} 台 · ${ap.connected} 台已连接${ap.bytes ? ` · ${fmtBytes(ap.bytes)}` : ''}` : '待连接 iPhone · USB 备份';
+      } else {
+        appleTitle = `Apple · ${st.text}`;
+        appleTone = 'plan';
+        appleIcon = 'alert';
+        appleText = st.nonReady ? (state.apple.tools.missing.length ? `缺少 ${state.apple.tools.missing.join('、')}` : (state.apple.message || '本机备份组件 / 驱动服务待安装或修复')) : '暂时无法确认 Apple 状态';
+      }
+    }
+    el.innerHTML = `<div class="mp-insight mp-insight--ok"><span class="mp-insight-icon">${icon('check')}</span><div class="mp-insight-text"><b>小米 · 已支持</b><span title="${esc(xi.loaded ? `已支持 · ${xi.count} 台 · ${fmtBytes(xi.bytes)}` : '已支持 · 读取设备中')}">${esc(xi.loaded ? `已支持 · ${xi.count} 台${xi.bytes ? ` · ${fmtBytes(xi.bytes)}` : ''}` : '已支持 · 读取设备中')}</span></div></div>
+      <div class="mp-insight mp-insight--${appleTone}"><span class="mp-insight-icon">${icon(appleIcon)}</span><div class="mp-insight-text"><b>${esc(appleTitle)}</b><span title="${esc(appleText)}">${esc(appleText)}</span></div></div>
+      <div class="mp-insight mp-insight--eval"><span class="mp-insight-icon">${icon('alert')}</span><div class="mp-insight-text"><b>鸿蒙 · 分阶段评估</b><span title="文件导入先行，系统全量备份待验证；当前未接入。">文件导入先行 · 系统全量备份待验证</span></div></div>`;
+  }
+  function renderDevicesPage() {
+    const grid = $('#devices-grid');
+    if (!grid) return;
+    renderPlatformFilterChrome();
+    const html = deviceCardsHtml(state.platformFilter);
+    grid.innerHTML = html;
+    grid.hidden = !html;
+    const empty = $('#devices-empty');
+    if (empty) {
+      empty.hidden = !!html;
+      if (!html) empty.innerHTML = platformEmptyHtml(state.platformFilter);
+    }
+    renderDevicesInsights();
+  }
+  function renderDevicesIfVisible() { if (state.tab === 'devices') renderDevicesPage(); }
+  function renderAppleIfVisible() { if (state.tab === 'apple') renderApplePage(); }
+
+  // ---------------------------------------------------------------- Apple page
+  function appleHistoryRowHtml(b) {
+    const name = esc(b.deviceName || 'iPhone');
+    const complete = b.complete !== false;
+    const meta = [esc(fmtTime(b.createdAt))];
+    if (b.files !== null && b.files !== undefined) meta.push(`${esc(String(b.files))} 个文件`);
+    if (b.productType) meta.push(esc(b.productType + (b.productVersion ? ` · iOS ${b.productVersion}` : '')));
+    if (b.id) meta.push(`ID ${esc(b.id)}`);
+    return `<div class="mp-history-row" data-apple-backup="${esc(b.id)}">
+      <div class="mp-history-main">
+        <span class="pglyph pglyph--apple pglyph--sm" aria-hidden="true">A</span>
+        <div class="mp-history-text">
+          <div class="mp-history-title"><span class="mp-history-name" title="${name}">${name}</span><span class="mp-pill mp-pill--neutral">${esc(appleKindLabel(b.kind))}</span></div>
+          <div class="mp-history-sub">${meta.join(' · ')}</div>
+        </div>
+      </div>
+      <span class="mp-history-size">${esc(fmtBytes(b.bytes))}</span>
+      <span class="mp-pill ${complete ? 'mp-pill--ok' : 'mp-pill--amber'}">${complete ? '完整' : '未完成'}</span>
+    </div>`;
+  }
+  function appleAdminCardHtml(d, m) {
+    const st = appleStatusView();
+    const udid = d.udid;
+    const name = esc(d.name || 'iPhone');
+    const active = appleActiveTasksFor(udid);
+    const busy = !!state.appleBusy[udid];
+    const canStart = st.ready && d.connected && !busy && !active.length;
+    let reason = '';
+    if (!st.ready) reason = st.known ? `${st.text}，暂不能发起备份` : 'Apple 备份状态待确认';
+    else if (!d.connected) reason = '设备未通过 USB 连接';
+    else if (busy) reason = '正在提交备份请求，请稍候';
+    else if (active.length) reason = '该设备已有备份任务进行中';
+    let tone = 'neutral';
+    let pill = '离线';
+    if (busy || active.length) { tone = 'amber'; pill = '备份中'; }
+    else if (d.connected) {
+      if (st.ready) { tone = 'ok'; pill = 'USB 已连接'; }
+      else if (st.nonReady) { tone = 'coral'; pill = '服务未就绪'; }
+      else { tone = 'amber'; pill = '状态待确认'; }
+    }
+    let note = '';
+    if (busy) note = '正在提交备份请求，请稍候…';
+    else if (active.length) {
+      const t = active[0];
+      const prog = taskProgressInfo(t);
+      note = `备份任务进行中：${taskStateLabel(t)}${prog.percent !== null ? ` · ${prog.percent}%` : ''}`;
+    } else if (!st.ready) note = st.nonReady ? '备份服务未就绪 · 请按上方提示安装或修复' : '备份状态待确认 · 请刷新';
+    else if (d.connected) note = '已通过 USB 连接，可开始完整备份或增量备份';
+    else if (d.backups.length) note = '设备离线 · 历史备份仍可查看';
+    else note = 'USB 连接并在手机上点按「信任」后可开始备份';
+    const sub = `Apple · ${esc(d.productType || 'iPhone')}${d.productVersion ? ` · iOS ${esc(d.productVersion)}` : ''}`;
+    const last = d.lastBackupAt ? fmtListTime(d.lastBackupAt) : '尚无记录';
+    const dis = canStart ? '' : ' disabled';
+    const titleFull = esc(reason || '开始完整备份');
+    const titleInc = esc(reason || '开始增量备份');
+    const labelFull = busy ? '正在启动…' : '开始完整备份';
+    const labelInc = '开始增量备份';
+    return `<article class="mp-device-card" data-platform="apple" data-apple-device="${esc(udid)}">
+      <div class="mp-device-head">
+        <span class="pglyph pglyph--apple" aria-hidden="true">A</span>
+        <div class="mp-device-id">
+          <span class="mp-device-name" title="${name}">${name}</span>
+          <div class="mp-device-sub" title="${sub}">${sub}</div>
+        </div>
+        <span class="mp-pill mp-pill--${tone}">${d.connected && st.ready ? '<i></i>' : ''}${pill}</span>
+      </div>
+      <div class="mp-device-meta">
+        <div><span class="mp-meta-k">上次备份</span><span class="mp-meta-v${d.lastBackupAt ? '' : ' is-muted'}">${esc(last)}</span></div>
+        <div><span class="mp-meta-k">已用空间</span><span class="mp-meta-v${d.totalBytes > 0 ? '' : ' is-muted'}">${d.totalBytes > 0 ? esc(fmtBytes(d.totalBytes)) : '—'}${d.totalBytes > 0 ? ` <small>${d.backupCount} 份</small>` : ''}</span></div>
+      </div>
+      <div class="mp-device-note">${icon('history')}<span title="${esc(note)}">${esc(note)}</span></div>
+      <div class="mp-device-actions">
+        <button class="btn primary small" type="button" data-action="apple-backup" data-udid="${esc(udid)}" data-mode="full"${dis} title="${titleFull}">${labelFull}</button>
+        <button class="btn small" type="button" data-action="apple-backup" data-udid="${esc(udid)}" data-mode="incremental"${dis} title="${titleInc}">${labelInc}</button>
+      </div>
+      ${canStart ? '' : `<p class="mp-device-actions-hint">${esc(reason)}</p>`}
+      <div class="mp-device-foot">
+        <span class="mp-state-text">共 ${d.backupCount} 份备份 · ${esc(fmtBytes(d.totalBytes))}</span>
+        <span class="mp-state-text">${esc(d.udid ? `UDID ${d.udid}` : '')}</span>
+      </div>
+    </article>`;
+  }
+  function renderApplePage() {
+    if (!document.getElementById('panel-apple')) return;
+    const m = state.apple;
+    const st = appleStatusView();
+    const err = state.appleError;
+    setText('apple-backup-root', m ? (m.backupRoot || '后端未返回备份根目录') : '—');
+
+    const tags = $('#apple-banner-tags');
+    if (tags) {
+      let html = '';
+      if (!state.appleLoaded) html = '<span class="mp-btag"><i></i>状态检查中…</span>';
+      else if (!m) html = '<span class="mp-btag mp-btag--warn"><i></i>状态不可用</span><span class="mp-btag mp-btag--plain"><i></i>不会伪造设备或备份</span>';
+      else {
+        html += st.ready ? '<span class="mp-btag"><i></i>备份服务就绪</span>' : `<span class="mp-btag mp-btag--warn"><i></i>${esc(st.text)}</span>`;
+        html += `<span class="mp-btag"><i></i>${m.connected.length} 台已连接</span>`;
+        if (m.backups.length) html += `<span class="mp-btag"><i></i>${m.backups.length} 份真实备份</span>`;
+        html += '<span class="mp-btag mp-btag--plain"><i></i>仅本地备份</span>';
+      }
+      tags.innerHTML = html;
+    }
+
+    // Notice (supports info / warn / error styles directly).
+    const nEl = $('#apple-notice');
+    let noticeText = '';
+    let noticeLevel = 'info';
+    if (state.appleLoaded) {
+      if (!m) {
+        noticeText = err ? (isUnsupportedError(err) ? '此版本后端未提供 Apple 状态接口，无法检查备份组件或设备。' : `读取 Apple 状态失败：${err.message}`) : '尚未读取到 Apple 备份状态。';
+        noticeLevel = 'error';
+      } else if (!st.ready && st.known && st.nonReady) {
+        noticeText = m.message || `Apple 备份服务未就绪${m.tools.missing.length ? `，缺少：${m.tools.missing.join('、')}` : ''}。请按下方提示完成安装或修复后再开始备份。`;
+        if (m.driverError && !noticeText.includes(m.driverError)) noticeText += `（${m.driverError}）`;
+        noticeLevel = 'warn';
+      } else if (err) {
+        noticeText = `最近一次刷新 Apple 状态失败（${err.message}），以下为上次成功读取的状态。`;
+        noticeLevel = 'warn';
+      } else if (st.ready && m.connected.length === 0) {
+        noticeText = m.devices.length
+          ? 'Apple 备份服务已就绪，但当前没有通过 USB 连接的 iPhone。已保存的离线设备与备份仍可查看；请用 USB 连接并在手机上点按「信任」后刷新。'
+          : 'Apple 备份服务已就绪，但尚未发现 iPhone。请用 USB 数据线连接手机，在手机上点按「信任」并保持解锁，然后刷新。';
+        noticeLevel = 'info';
+      }
+    }
+    if (nEl) {
+      if (!noticeText) { nEl.hidden = true; nEl.textContent = ''; }
+      else {
+        nEl.hidden = false;
+        nEl.className = `notice ${noticeLevel === 'error' ? 'notice-error' : noticeLevel === 'warn' ? 'notice-warn' : 'notice-info'}`;
+        nEl.textContent = noticeText;
+      }
+    }
+
+    const pillEl = $('#apple-tools-pill');
+    if (pillEl) { pillEl.textContent = st.text; pillEl.className = `mp-pill mp-pill--${st.tone}`; }
+    const toolsBody = $('#apple-tools-body');
+    if (toolsBody) {
+      if (!state.appleLoaded) toolsBody.innerHTML = '<p class="muted small">正在读取 Apple 备份状态…</p>';
+      else if (!m) {
+        const msg = err ? (isUnsupportedError(err) ? '此版本后端暂未提供 Apple 备份能力（/api/v1/apple/status 不可用）。' : `读取 Apple 状态失败：${err.message}`) : '尚未读取到 Apple 备份状态。';
+        toolsBody.innerHTML = `<p class="mp-tool-note">${esc(msg)}</p><button class="btn small" type="button" data-action="refresh-apple">重新检测</button>`;
+        } else {
+          const parts = [];
+          const platformApple = applePlatformInfo();
+          let hint = m.installHint;
+          if (!hint && m.available !== true && platformApple && platformApple.detail) hint = platformApple.detail;
+          parts.push(`<div class="mp-tool-status-row"><b>${st.ready ? '工具与服务均就绪' : '当前不能发起备份'}</b><span>${esc(st.ready ? '已检测到本机 Apple 备份组件和驱动服务。' : '请完成下方缺失项或驱动修复后重新检测。')}</span></div>`);
+          if (m.tools.missing.length) parts.push(`<ul class="mp-tool-chip-list" aria-label="缺失的工具">${m.tools.missing.map((x) => `<li class="mp-tool-chip mp-tool-chip--missing">${esc(x)}</li>`).join('')}</ul>`);
+          if (m.message && m.available !== true) parts.push(`<p class="mp-tool-note">${esc(m.message)}</p>`);
+          if (m.driverError) parts.push(`<div class="mp-driver-error" role="note"><b>驱动服务错误（driverError）</b><code>${esc(m.driverError)}</code></div>`);
+          if (hint) parts.push(`<div class="mp-install-hint" role="note">${esc(hint)}</div>`);
+        if (m.installDocs && /^https?:\/\//i.test(m.installDocs)) parts.push(`<p class="mp-tool-note"><a href="${esc(m.installDocs)}" target="_blank" rel="noopener noreferrer">查看 Apple 备份组件官方安装说明（外部链接）</a></p>`);
+        const kv = [];
+        kv.push(`<dt>工具检测</dt><dd>${m.tools.found ? '已找到 Apple 备份工具' : '未找到 Apple 备份工具'}${m.tools.missing.length ? ` · 缺失 ${m.tools.missing.length} 项` : ''}</dd>`);
+        if (m.tools.dir) kv.push(`<dt>工具目录</dt><dd class="mono">${esc(m.tools.dir)}</dd>`);
+        kv.push(`<dt>备份根目录</dt><dd class="mono">${esc(m.backupRoot || '后端未返回')}</dd>`);
+        if (m.tools.found && m.available === false && !m.tools.missing.length) kv.push(`<dt>驱动服务</dt><dd>工具已找到，但 Apple 移动设备驱动服务不可用${m.rawStatus ? `（${esc(m.rawStatus)}）` : ''}。请检查 Apple Mobile Device Service / usbmuxd 是否安装并正在运行。</dd>`);
+        parts.push(`<dl class="mp-tool-kv">${kv.join('')}</dl>`);
+          if (!hint && m.available === false && !m.message) parts.push('<p class="mp-tool-note">后端未返回安装提示。请确认本机 Apple 备份组件与驱动服务已安装并正在运行，然后点击「刷新 Apple 状态」。</p>');
+        toolsBody.innerHTML = parts.join('');
+      }
+    }
+
+    const rd = $('#apple-readiness');
+    if (rd) {
+      const items = [];
+      if (m && !st.ready && st.known && st.nonReady) items.push(`<span class="mp-readiness-item"><i class="mp-rdot"></i>本机备份组件与驱动<small>${esc(st.text)}</small></span>`);
+      items.push('<span class="mp-readiness-item"><i class="mp-rdot mp-rdot--wait"></i>恢复闭环<small>规划中</small></span>');
+      items.push('<span class="mp-readiness-item"><i class="mp-rdot mp-rdot--wait"></i>内容浏览<small>规划中</small></span>');
+      items.push('<span class="mp-readiness-item"><i class="mp-rdot mp-rdot--wait"></i>加密备份<small>MVP 暂不支持</small></span>');
+      rd.innerHTML = `<span class="mp-readiness-title">${icon('alert')}能力边界</span>${items.join('')}`;
+    }
+
+    const grid = $('#apple-device-grid');
+    const empty = $('#apple-device-empty');
+    const html = m ? m.devices.map((d) => appleAdminCardHtml(d, m)).join('') : '';
+    if (grid) { grid.innerHTML = html; grid.hidden = !html; }
+    if (empty) {
+      empty.hidden = !!html;
+      if (!html) {
+        if (!state.appleLoaded) empty.innerHTML = mpEmptyHtml('phone', '正在读取 Apple 设备…', '正在向本机后端查询 Apple 备份状态。', '');
+        else if (!m) empty.innerHTML = mpEmptyHtml('alert', '无法读取 Apple 状态', err ? `读取 Apple 状态失败：${err.message}` : '状态未知。', '<button type="button" class="btn small" data-action="refresh-apple">重新检测</button>');
+        else if (!st.ready) empty.innerHTML = mpEmptyHtml('alert', `Apple ${st.text}`, '当前不会显示或发起任何 Apple 备份。请先按上方组件提示完成安装或修复，再点击「刷新 Apple 状态」。', '<button type="button" class="btn small" data-action="refresh-apple">重新检测</button>');
+        else empty.innerHTML = mpEmptyHtml('usb', '尚未发现 iPhone', '请用 USB 数据线把 iPhone 连接到本机，在手机上点按「信任此电脑」并保持设备解锁，然后点击「刷新 Apple 状态」。已保存的离线设备备份仍会显示在记录中。', '<button type="button" class="btn small" data-action="refresh-apple">刷新 Apple 状态</button>');
+      }
+    }
+
+    const historyEl = $('#apple-history-list');
+    const historyEmpty = $('#apple-history-empty');
+    const historyCount = $('#apple-history-count');
+    const backups = m ? m.backups.slice() : [];
+    if (historyCount) historyCount.textContent = m ? `${backups.length} 份` : '—';
+    if (historyEl) historyEl.innerHTML = m ? backups.map(appleHistoryRowHtml).join('') : '';
+    if (historyEmpty) {
+      historyEmpty.hidden = backups.length > 0;
+      if (!backups.length) {
+        if (!state.appleLoaded) historyEmpty.textContent = '正在读取 Apple 备份记录…';
+        else if (!m) historyEmpty.textContent = '暂时无法读取 Apple 备份记录。';
+        else if (!st.ready && st.known && st.nonReady) historyEmpty.textContent = '当前没有 Apple 备份记录；备份服务未就绪时不会产生记录。';
+        else historyEmpty.textContent = '还没有 Apple 备份。连接 iPhone 并开始首次备份后，真实记录会显示在这里。';
+      }
+    }
+  }
+  async function startAppleBackup(udid, mode) {
+    if (!udid || state.appleBusy[udid]) return;
+    const m = state.apple;
+    const st = appleStatusView();
+    if (!st.ready) { toast('Apple 备份服务未就绪，请先查看组件与驱动服务提示', 'error'); return; }
+    const dev = m && (m.devices || []).find((d) => d.udid === udid);
+    if (!dev) { toast('设备信息已变化，请刷新 Apple 状态后重试', 'error'); await loadAppleStatus({ force: true, silent: true }); return; }
+    if (!dev.connected) { toast('该 iPhone 当前未通过 USB 连接', 'error'); return; }
+    if (appleActiveTasksFor(udid).length) { toast('该设备已有备份任务进行中，请等待完成', 'info'); return; }
+    state.appleBusy[udid] = true;
+    renderAppleIfVisible();
+    try {
+      const data = await api(`apple/devices/${encodeURIComponent(udid)}/backup`, { method: 'POST', body: { full: mode === 'full' } });
+      if (!data || data.ok === false || (!data.task && !data.backup)) {
+        throw new Error((data && (data.message || data.error)) || 'Apple 备份请求未返回任务信息');
+      }
+      toast(mode === 'full' ? '已提交 Apple 完整备份任务' : '已提交 Apple 增量备份任务', 'ok');
+    } catch (err) {
+      if (err.status === 401) return;
+      if (err.code === 'apple_tools_missing') toast('Apple 备份工具未就绪，请查看组件安装提示', 'error');
+      else if (err.code === 'apple_driver_missing') toast(`Apple 设备服务未就绪：${err.message}`, 'error');
+      else if (err.code === 'apple_backup_active') toast('该设备已有备份任务进行中，请等待完成', 'info');
+      else if (err.code === 'apple_backup_limit') toast(err.message, 'info');
+      else if (err.status === 404) toast('设备不存在或已断开，请重新连接后刷新', 'error');
+      else toast(`无法开始 Apple 备份：${err.message}`, 'error');
+    } finally {
+      delete state.appleBusy[udid];
+      await Promise.allSettled([loadAppleStatus({ silent: true, force: true }), loadTasks({ silent: true, force: true })]);
+      renderAppleIfVisible();
+      renderOverviewIfVisible();
+    }
+  }
+  async function refreshAppleNow() {
+    await Promise.allSettled([loadAppleStatus({ force: true }), loadTasks({ silent: true, force: true }), loadPlatforms()]);
+    toast(state.appleError && !state.apple ? 'Apple 状态读取失败，请稍后重试' : 'Apple 状态已刷新', state.appleError && !state.apple ? 'error' : 'ok');
+  }
+
   function renderOverviewIfVisible() {
     if (state.tab === 'overview') renderOverview();
   }
 
-  async function refreshOverviewData() {
+  async function refreshOverviewData(opts = {}) {
     if (state.overviewRefreshing) return;
     state.overviewRefreshing = true;
     try {
@@ -3077,7 +4086,10 @@
         loadTasks({ silent: true, force: true }),
         refreshSession(),
         loadPreferences({ silent: true }),
-        loadBackupLocations({ silent: true })
+        loadBackupLocations({ silent: true }),
+        loadPlatforms(),
+        opts.forceApple ? loadAppleStatus({ silent: true }) : maybePollAppleStatus(),
+        loadXiaomiDevices()
       ]);
       state.overviewUpdatedAt = new Date().toISOString();
     } finally {
@@ -3156,7 +4168,7 @@
     }).join('');
   }
 
-  function renderOverview() {
+  function renderLegacyOverview() {
     if (!document.getElementById('panel-overview')) return;
     const rec = state.records;
     const sum = (rec && rec.summary) || {};
@@ -3277,7 +4289,10 @@
 
   async function refreshCurrentTab() {
     switch (state.tab) {
-      case 'overview': await refreshOverviewData(); break;
+      case 'overview': await refreshOverviewData({ forceApple: true }); break;
+      case 'devices': await Promise.allSettled([loadPlatforms(), loadAppleStatus({ force: true }), loadXiaomiDevices(), loadRecords({ silent: true, ignoreFilters: true }), loadTasks({ silent: true, force: true })]); break;
+      case 'apple': await Promise.allSettled([loadAppleStatus({ force: true }), loadTasks({ silent: true, force: true }), loadPlatforms()]); break;
+      case 'harmony': await Promise.allSettled([loadPlatforms(), loadAppleStatus({ silent: true })]); break;
       case 'records': await loadRecords(); break;
       case 'files': await loadFiles(state.filePath); break;
       case 'trash': await loadTrash(); break;
@@ -3437,11 +4452,31 @@
           }
           case 'refresh-overview': {
             if (state.overviewRefreshing) break;
-            await refreshOverviewData();
+            await refreshOverviewData({ forceApple: true });
             toast(state.recordsError ? '刷新未完全成功，请查看页面提示' : '状态已刷新', state.recordsError ? 'error' : 'ok');
             break;
           }
           case 'refresh-trash': await loadTrash(); break;
+          case 'platform-filter': {
+            const p = String(el.dataset.platform || 'all');
+            if (!['all', 'apple', 'xiaomi', 'harmony'].includes(p)) break;
+            state.platformFilter = p;
+            renderOverview();
+            renderDevicesPage();
+            break;
+          }
+          case 'refresh-apple': await refreshAppleNow(); break;
+          case 'apple-backup': {
+            if (el.disabled) break;
+            await startAppleBackup(el.dataset.udid || '', el.dataset.mode === 'full' ? 'full' : 'incremental');
+            break;
+          }
+          case 'open-xiaomi-records': {
+            const dir = el.dataset.directory || '';
+            state.pendingRecordDevice = dir || null;
+            showTab('records');
+            break;
+          }
           case 'refresh-locations': {
             state.locationsNotice = null;
             await Promise.allSettled([loadBackupLocations({ force: true }), loadPreferences({ silent: true, force: true })]);
@@ -3765,7 +4800,18 @@
     }
     if (state.tab === 'overview' && !document.hidden && !state.pending) {
       if (state.tickCount % 4 === 0 && !state.loading.tasks) loadTasks({ silent: true });
+      if (state.tickCount % 5 === 0) maybePollAppleStatus();
+      if (state.tickCount % 10 === 0) loadXiaomiDevices();
       if (state.tickCount % 15 === 5 && !state.overviewRefreshing) refreshOverviewData();
+    }
+    if (state.tab === 'apple' && !document.hidden && !state.pending) {
+      // After POST /apple/devices/{udid}/backup, poll tasks + status until jobs finish.
+      if (state.tickCount % 2 === 0 && !state.loading.tasks) loadTasks({ silent: true });
+      if (state.tickCount % 3 === 0) maybePollAppleStatus();
+    }
+    if (state.tab === 'devices' && !document.hidden && state.tickCount % 6 === 0) {
+      maybePollAppleStatus();
+      loadXiaomiDevices();
     }
     if (state.tickCount % 15 === 0) loadHealth();
   }
@@ -3775,7 +4821,7 @@
     // Initial page is the overview dashboard: it loads storage, records, trash,
     // tasks, session, preferences and backup locations in one pass.
     await Promise.allSettled([loadCapabilities(), loadHealth()]);
-    await refreshOverviewData();
+    await refreshOverviewData({ forceApple: true });
     connectEvents();
     setInterval(tick, 1000);
   }

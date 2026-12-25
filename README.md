@@ -5,15 +5,33 @@
 私有 SMB 服务 + 原创图标/桌面壳），源码与构建不依赖原始闭源 FPK；`references/`
 仅单独归档用户提供的对照包。
 
-当前版本：**1.1.36-native.6**（桌面版）/ **pengpai-desktop 1.0.0**。
+当前版本：**1.1.36-native.7**（桌面版）/ **pengpai-desktop 1.0.0**。
 
-![澎湃备份重设计桌面管理界面](assets/screenshot-desktop.png)
+![澎湃备份 native.7 真实多端备份工作台界面](assets/screenshot-multiplatform-native7.png)
 
-## 多端备份（Apple / 小米 / 鸿蒙）设计原型
+上图为 native.7 真实后端启动后的实际界面截图（开发机当前未运行 Apple 设备服务，因此
+Apple 明确显示「驱动服务未就绪」并禁用备份）。真实 Apple 页状态/提示见
+[assets/screenshot-multiplatform-apple-real.png](assets/screenshot-multiplatform-apple-real.png)，
+鸿蒙评估页见 [assets/screenshot-multiplatform-harmony-real.png](assets/screenshot-multiplatform-harmony-real.png)。
+旧 native.6 界面保留在 `assets/screenshot-desktop.png` 作为历史预览。
 
-> **原型设计阶段**：当前已实现并真机验证的是小米备份；Apple 与鸿蒙仅完成可行性分析
-> 和界面概念，不是已上线功能。原型里全部是演示数据。
+## 多端备份工作台（Apple / 小米 / 鸿蒙）
 
+> **能力边界**：小米备份/恢复已真机验证；Apple 已实现 USB MVP 适配器与真实页面/API，
+> 但尚未在真 iPhone 上完成备份验收（需上游工具 + Apple 驱动）；鸿蒙仍为可行性评估页，
+> 文件导入/系统备份尚未实现。独立设计原型文件保留演示数据，不用于实际运行。
+
+- 真实应用 UI 已按原型改造：`src/web` 新增多端概览、全部设备、Apple 备份、鸿蒙接入页，
+  保留全部原 13 个小米/存储/策略/还原/设置页面，共 16 个导航入口。小米与 Apple 设备
+  同页展示、平台筛选、真实备份记录；未就绪/规划能力明确禁用并解释，不伪造进度。
+- Apple USB MVP 已实现：`GET /api/v1/platforms`、`/api/v1/apple/status` 与
+  `POST /api/v1/apple/devices/{UDID}/backup`；每台不同 iPhone 独立目录/任务，可对多台
+  并行发起（默认上限2，可配），支持增量与完整备份、设备/历史扫描、任务进度/错误。
+  安装工具、驱动、存储布局、MVP 边界和真机验收见
+  [docs/APPLE-BACKUP-SETUP.md](docs/APPLE-BACKUP-SETUP.md)。
+- 小米多手机：协议并发上限提升为可配置（默认16 peers/16 streams per peer/32 DFS
+  channels），每台 DID 独立目录/通道/RPC，状态按设备去重；新测试同时接收12个 UDP peer
+  并验证双设备隔离。真机两台同时备份建议部署后实测。
 - 独立可交互 HTML 原型：[design/multiplatform-backup.html](design/multiplatform-backup.html)
   （单文件、离线打开；`#overview` / `#devices` / `#apple` / `#harmony` 四个视图）。
 - 设计预览：[多端概览](assets/design-multiplatform-overview.png) ·
@@ -34,9 +52,19 @@
   隐藏到系统托盘，再次启动唤回已有窗口，不会重复启动后台。
 - **原创品牌图标**：深青云朵 + 珊瑚备份箭头，多尺寸 ICO 嵌入 EXE（资源管理器、窗口、
   托盘一致）。
-- **重新设计的完整管理界面**：深青侧栏 + 暖奶油主区，13 个页面（概览、备份记录、
-  文件浏览、回收站、自动保留、任务、跨设备还原、云设备、备份位置、设备与 Web 服务、
-  目录与设备、小米登录、运行日志）。
+- **重新设计的完整管理界面**：深青侧栏 + 暖奶油主区，16 个入口（多端概览、全部设备、
+  Apple 备份、鸿蒙接入评估，以及原小米备份记录、文件浏览、回收站、保留策略、任务、
+  跨设备还原、备份位置、目录与设备、云设备、设备与 Web 服务、小米登录、运行日志）。
+  真实 Apple/小米设备与备份混排，不展示原型演示数据。
+- **Apple iPhone/iPad USB 备份（MVP）**：后端调用上游 libimobiledevice 工具，按标准
+  iOS 备份目录保存到 `<备份位置>\apple\<UDID>/`；支持多台设备、增量/完整备份、历史/
+  大小/完整性扫描；MVP 不含加密备份、还原、内容浏览、Wi-Fi/RSD。上游工具通过
+  `build/fetch-apple-tools.ps1` 可选下载（固定版本/SHA，不提交二进制）或手动放入
+  `apple-kit/bin`，Apple 驱动需单独安装。状态 `tools_missing`/`driver_missing` 会明确
+  提示，不会假装备份可用。
+- **多台手机备份**：小米协议由单会话硬上限扩展为可配置多 peer/多通道（默认16台并发
+  peers/32通道，独立设备存储）；Apple 每台 UDID 独立任务，可并行不同设备，同设备防重复；
+  SMB 助手支持多连接；保留策略/任务历史按设备和平台区分。
 - **Web 管理服务默认关闭**：桌面向后端只监听随机回环端口供内嵌窗口使用；在
   「设备与 Web 服务」开启后才监听
   `http://127.0.0.1:8080/app/pengpai-yueqihe/`，也可随时关闭，不影响桌面窗口。
@@ -120,8 +148,12 @@ PENGPAI_SMB=off ./dist-linux/pengpai-web-linux-amd64 \
 
 在 Windows 开发环境已验证：
 
-- Go 后端 `go vet` 干净，**103 个顶层测试**通过；桌面壳 `go vet`/测试通过。
+- Go 后端 `go vet` 干净，**135 个顶层测试**通过（新增16项 Apple 工具发现/备份扫描/
+  fake runner 多 UDID 并发/API 状态/错误/CSRF）；桌面壳 `go vet`/测试通过。
 - 打包基础 E2E **36/36**、新功能 API **34/34**、桌面无界面生命周期自检通过。
+- 协议测试 **47 项通过（1项真实 helper 条件跳过）**，含新增12项多手机并发/双设备隔离；
+  还原自测 **36 项**。真实 Web UI 通过 Headless Edge+CDP 多场景测试（真实 Go 后端
+  `driver_missing` 状态与新版界面已实机启动截图核对）。Apple 真机备份待验收。
 - 真实 WebView2 窗口可见、托盘图标/隐藏/单实例唤回、关闭/恢复；Swipe Navigation
   与浏览器快捷键导航已关闭，不会出现左右回退箭头。
 - 真实用户 UAC 批准后三条防火墙定向规则创建并逐项校验；真实账号默认设备名更新为

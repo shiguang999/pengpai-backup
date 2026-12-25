@@ -39,6 +39,8 @@ type App struct {
 	automation *Automation
 	cloud      *CloudManager
 	restore    *RestoreManager
+	apple      *AppleManager
+	appleMu    sync.Mutex
 	publicRoot string
 
 	settings          *uiSettingsStore
@@ -148,6 +150,31 @@ func (a *App) SetListenAddr(addr string) {
 		a.web.SetPrimary(addr)
 	}
 	_ = a.writeDesktopRuntime()
+}
+
+// setAppleManager installs the Apple backup manager created by main (tests
+// inject one with a fake runner through the same setter).
+func (a *App) setAppleManager(m *AppleManager) {
+	a.appleMu.Lock()
+	a.apple = m
+	a.appleMu.Unlock()
+}
+
+// appleManager returns the Apple backup manager, creating it lazily for direct
+// NewApp callers (tests, embedded use) that do not go through main's wiring.
+// Once created it is reused for the lifetime of the App, so in-flight backups
+// and the per-UDID job map stay consistent.
+func (a *App) appleManager() *AppleManager {
+	a.appleMu.Lock()
+	defer a.appleMu.Unlock()
+	if a.apple == nil {
+		m := NewAppleManager(a.storage, a.log)
+		if a.automation != nil {
+			m.AttachAutomation(a.automation)
+		}
+		a.apple = m
+	}
+	return a.apple
 }
 
 // WebMode reports which UI is active ("embedded" or "dir").

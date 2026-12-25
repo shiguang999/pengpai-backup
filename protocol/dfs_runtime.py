@@ -21,6 +21,7 @@ from discovery_version import advance_discovery_version
 from managed_storage import ManagedStorage
 from platform_compat import (IS_WINDOWS, chmod, process_started_at, replace_retry,
                              smbclient_executable)
+from concurrency_limits import max_dfs_channels
 
 DEMO_SHARE = 'XiaomiNativeLab'
 DEMO_DIRECTORY = 'xiaomi-native-demo-563ca330'
@@ -108,6 +109,7 @@ class DfsRuntime:
                 if self.storage_stamp is not None or not isinstance(error, FileNotFoundError):
                     self._retry_storage(error)
         self.channels = {}
+        self.max_channels = max_dfs_channels()
         self.channel_endpoints = {}
         self.endpoints = []
         self.backup_lookups = BackupPathLookups(self.root)
@@ -337,7 +339,7 @@ class DfsRuntime:
 
     def make_channel(self, auth_result, peer_ip, *, logical_service=DFS_LOGICAL_SERVICE, local_ip=None,
                      device_metadata=None, trace=None):
-        if not self.ready or len(self.channels) >= 8:
+        if not self.ready or len(self.channels) >= self.max_channels:
             raise ValueError('DFS is unavailable or at capacity')
         import secrets
         channel_id = secrets.randbelow(0x7ffffffe) + 1
